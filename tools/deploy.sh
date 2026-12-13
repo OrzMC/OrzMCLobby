@@ -19,6 +19,8 @@ MCSM_DAEMON_ID="${MCSM_DAEMON_ID:-fbb3492c9622482f8465f2a77bbaa6d5}"
 MCSM_VELOCITY_UUID="${MCSM_VELOCITY_UUID:-e09d92431092412b940e1e77f307e946}"
 MCSM_VELOCITY_CONTAINER="${MCSM_VELOCITY_CONTAINER:-orzmc-velocity}"
 MCSM_APIKEY_FILE="${MCSM_APIKEY_FILE:-$HOME/AppData/Local/hermes/cache/scratch/mc_api_key.txt}"
+# 面板返回的 JSON 用一个 python 解析；Windows 上 `python3` 可能是商店占位符，可用 PYTHON_BIN 覆盖
+PYTHON_BIN="${PYTHON_BIN:-python3}"
 INSTANCE_ROOT="${INSTANCE_ROOT:-/e/orzmc/mcsmanager/daemon/data/InstanceData}"
 PLUGIN_DIR="${PLUGIN_DIR:-$INSTANCE_ROOT/$MCSM_VELOCITY_UUID/plugins}"
 
@@ -35,7 +37,7 @@ KEY="$(cat "$MCSM_APIKEY_FILE")"
 
 status() {
   curl -s "$MCSM_BASE/api/instance?apikey=$KEY&daemonId=$MCSM_DAEMON_ID&uuid=$MCSM_VELOCITY_UUID" \
-    | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['status'])"
+    | "$PYTHON_BIN" -c "import sys,json;print(json.load(sys.stdin)['data']['status'])"
 }
 
 echo "== 1/5 拷 jar → $PLUGIN_DIR"
