@@ -23,6 +23,14 @@ public final class WaitingRoom {
     /** 天花板灯格间距。 */
     private static final int LAMP_EVERY = 6;
 
+    /** 上一次 build 里"碰"到的光照位置数（仅供启动日志自检）。 */
+    private static int LAST_LIGHT_TOUCHES;
+
+    /** 上一次 build 碰了多少个光照位置（用来确认逐 section 更新真的执行了）。 */
+    public static int lastLightTouches() {
+        return LAST_LIGHT_TOUCHES;
+    }
+
     private WaitingRoom() {
     }
 
@@ -163,35 +171,29 @@ public final class WaitingRoom {
             }
         }
 
-        // ── 光照：必须**逐点**写，不能用 world.fillSkyLight/fillBlockLight ──
-        // LimboAPI 的 fill* 直接改 LightSection 里的 NibbleArray3D，**不更新 LightSection#lastUpdate**；
-        // 而 SimpleChunk.createSnapshot 只把「lastUpdate 有更新」的 light section 塞进发给客户端的
-        // chunk 包 → 用 fill* 时 Java 客户端收到的是"没有光照"的区块（整片黑，真机踩过）；
-        // Eaglercraft 客户端不消费光照数据，所以那边看着正常。
-        // 逐点写走的是 VirtualChunk#setSkyLight/setBlockLight → LightSection#setSkyLight
-        // （内部 lastUpdate = nanoTime），快照才会带上光照。
-        for (int cx = -edge >> 4; cx <= edge >> 4; cx++) {
-            for (int cz = -edge >> 4; cz <= edge >> 4; cz++) {
-                VirtualChunk chunk = world.getChunkOrNew(cx, cz);
-                for (int lx = 0; lx < 16; lx++) {
-                    for (int lz = 0; lz < 16; lz++) {
-                        int x = (cx << 4) + lx;
-                        int z = (cz << 4) + lz;
-                        if (Math.abs(x) > edge || Math.abs(z) > edge) {
-                            continue;
-                        }
-                        for (int y = y0 - 1; y <= ceilY + 1; y++) {
-                            // 天空光 + 方块光都铺满 15：
-                            // - 虚拟世界没有光照引擎，做不出阴影，干脆整屋明亮；
-                            // - 方块光不受"日照系数 / 维度 has_skylight / 世界时间"影响，
-                            //   只靠天空光时下界式/夜间会把室内压成黑的（真机踩过两次）。
-                            chunk.setSkyLight(lx, y, lz, (byte) 15);
-                            chunk.setBlockLight(lx, y, lz, (byte) 15);
-                        }
-                    }
-                }
+        // ── 光照 ──
+        // 1.20.4 与 26.3 两个 Java 客户端实测都是整片黑，Eaglercraft（不消费光照）正常，
+        // 而快照里明明有 light（自检 18/18、max sky/block=15），说明问题在"光落在哪个 section"：
+        // LimboAPI 的 light[] 索引带世界最小 Y 偏移，若它与发给客户端的维度高度/掩码对不上，
+        // 我们写的那几个 section 就会被客户端放到别的层去（房间所在层是 0）。
+        // 因此不再按房间包围盒精确定位，改成**把每个 chunk 的所有 section 都灌满 15**：
+        // 不管客户端怎么映射，房间那一层一定有 15。
+        //
+        // 注意：fill*Light 直接改 NibbleArray3D、不刷新 LightSection#lastUpdate，而快照只会带上
+        // "lastUpdate 有更新"的 section —— 所以灌满之后必须再逐 section 碰一下（set 同值也算更新）。
+        world.fillSkyLight(15);
+        world.fillBlockLight(15);
+        int touched = 0;
+        for (VirtualChunk chunk : world.getChunks()) {
+            // 用一段覆盖所有可能的世界高度的 Y 序列去"碰"：LimboAPI 内部按 (y - minY) >> 4 找 section，
+            // 多碰几次无副作用（同样的 15 写回同一格），但能保证每个 section 都被标记为已更新。
+            for (int y = -128; y <= 512; y += 16) {
+                chunk.setSkyLight(0, y, 0, (byte) 15);
+                chunk.setBlockLight(0, y, 0, (byte) 15);
+                touched++;
             }
         }
+        LAST_LIGHT_TOUCHES = touched;
 
         return world;
     }
