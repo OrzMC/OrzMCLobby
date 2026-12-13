@@ -4,7 +4,6 @@ import com.google.inject.Inject;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
-import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Dependency;
@@ -15,8 +14,6 @@ import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.scheduler.ScheduledTask;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
@@ -53,10 +50,8 @@ public final class OrzMCLobby {
     private final Path dataDirectory;
 
     private Config config;
-    private LimboFactory factory;
     private Limbo limbo;
 
-    private final Set<UUID> held = ConcurrentHashMap.newKeySet();
     private final Set<UUID> gaveUp = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Integer> attempts = new ConcurrentHashMap<>();
     private final Map<UUID, String> connectedTo = new ConcurrentHashMap<>();
@@ -109,7 +104,6 @@ public final class OrzMCLobby {
             return;
         }
         try {
-            this.factory = limboFactory;
             this.limbo = limboFactory.createLimbo(WaitingRoom.build(limboFactory, config))
                     .setName("OrzMC Waiting Room")
                     .setGameMode(GameMode.ADVENTURE)
@@ -166,29 +160,6 @@ public final class OrzMCLobby {
         });
     }
 
-    /** 反射调用 EaglerXServer 的 API，避免对该插件产生硬依赖；插件不存在时返回 false。 */
-    private boolean isEaglerClient(Player player) {
-        try {
-            Class<?> apiClass = Class.forName("net.lax1dude.eaglercraft.backend.server.api.velocity.EaglerXServerAPI");
-            Object api = apiClass.getMethod("instance").invoke(null);
-            if (api == null) {
-                return false;
-            }
-            for (java.lang.reflect.Method m : api.getClass().getMethods()) {
-                if (!"getEaglerPlayer".equals(m.getName()) || m.getParameterCount() != 1) {
-                    continue;
-                }
-                if (!m.getParameterTypes()[0].isInstance(player)) {
-                    continue;
-                }
-                return m.invoke(api, player) != null;
-            }
-        } catch (Throwable ignored) {
-            // EaglerXServer 未安装或 API 变更：按普通客户端处理
-        }
-        return false;
-    }
-
     @Subscribe
     public void onServerConnected(ServerConnectedEvent event) {
         UUID id = event.getPlayer().getUniqueId();
@@ -197,7 +168,6 @@ public final class OrzMCLobby {
         // 成功落到目标服：清空计数/放弃标记，避免后续轮询重复发起连接
         if (config.targetServer.equalsIgnoreCase(name)) {
             attempts.remove(id);
-            held.remove(id);
             gaveUp.remove(id);
         }
     }
@@ -270,20 +240,11 @@ public final class OrzMCLobby {
     @Subscribe
     public void onDisconnect(DisconnectEvent event) {
         UUID id = event.getPlayer().getUniqueId();
-        held.remove(id);
         connectedTo.remove(id);
         attempts.remove(id);
         gaveUp.remove(id);
     }
 
-    /**
-     * "Is it listening?" check.
-     *
-     * <p>A plain DNS name lookup is not enough on this host: when a backend container is stopped,
-     * Docker DNS forwards the name upstream to Clash, which answers with a fake-ip in
-     * 198.18.0.0/15 and happily accepts every TCP connection. Those addresses are filtered out, and
-     * what is left is probed with a real TCP connect.
-     */
     /**
      * 判断目标服是否“真正可以进人”。
      *
@@ -306,22 +267,4 @@ public final class OrzMCLobby {
         }
     }
 
-    /** Clash TUN fake-ip range: reserved addresses that accept every connection. */
-    private static boolean isFakeIp(InetAddress address) {
-        byte[] b = address.getAddress();
-        if (b.length != 4) {
-            return false;
-        }
-        int first = b[0] & 0xFF;
-        int second = b[1] & 0xFF;
-        return first == 198 && (second == 18 || second == 19);
-    }
-
-    void recordHeld(UUID uuid) {
-        held.add(uuid);
-    }
-
-    void forgetHeld(UUID uuid) {
-        held.remove(uuid);
-    }
 }

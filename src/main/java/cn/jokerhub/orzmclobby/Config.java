@@ -18,8 +18,13 @@ public final class Config {
     public boolean enabled = true;
     /** Server everyone is trying to reach. */
     public String targetServer = "paper";
-    /** Server players land on when the target is unreachable (Velocity `try` fallback). */
-    public String fallbackServer = "hub";
+    /**
+     * 玩家落到的兜底服（Velocity `try` 的次选）。
+     *
+     * <p>默认空 = 没有兜底：只有非空时才启用「落兜底服 → 目标服起来自动回送」。
+     * （历史默认值是已下线的 `hub`，删掉 config.json 会让 auto-return 对着一个不存在的服空转。）
+     */
+    public String fallbackServer = "";
 
     /** Move players that are stuck on the fallback server back to the target once it is up. */
     public boolean autoReturnEnabled = true;

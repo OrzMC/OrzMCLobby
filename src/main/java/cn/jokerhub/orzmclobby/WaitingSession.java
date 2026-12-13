@@ -54,7 +54,6 @@ public final class WaitingSession implements LimboSessionHandler {
         player.sendActionBar(Component.text("服务器还没上线，先在这里等一会儿").color(NamedTextColor.GRAY));
 
         logger.info("{} is waiting in the virtual waiting room for {}.", player.getUsername(), targetName);
-        plugin.recordHeld(player.getUniqueId());
 
         long maxWaitMs = Math.max(10L, plugin.getConfig().waitingRoomMaxWaitSeconds) * 1000L;
 
@@ -103,7 +102,6 @@ public final class WaitingSession implements LimboSessionHandler {
             return;
         }
         handedOver = true;
-        plugin.forgetHeld(player.getUniqueId());
         logger.info("{} is being moved from the waiting room to {}.", player.getUsername(), targetName);
         if (bossBar != null) {
             bossBar.progress(1.0f);
@@ -128,7 +126,6 @@ public final class WaitingSession implements LimboSessionHandler {
 
     @Override
     public void onDisconnect() {
-        plugin.forgetHeld(player.getUniqueId());
         cleanup();
         if (bossBar != null && player.isActive()) {
             player.hideBossBar(bossBar);
