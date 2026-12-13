@@ -36,37 +36,36 @@ public final class WaitingRoom {
     }
 
     /**
-     * 光照自检：把中心区块的**快照**拆出来，报告有多少个 light section 真正被带上了。
+     * 光照自检：报告**快照里**实际带了多少光照（客户端收到的就是快照）。
      *
-     * <p>看快照而不是看内存里的值，因为客户端只认快照（未标记更新的 light section 会被裁掉）。
+     * <p>不假设 section 索引（LimboAPI 的 section 索引带世界最小 Y 偏移，猜错就会读到空 section），
+     * 直接扫描所有 section 取最大值：只要客户端能收到光，这里就一定非 0。
      */
-    public static String lightReport(VirtualWorld world, int sampleY) {
+    public static String lightReport(VirtualWorld world) {
         VirtualChunk center = world.getChunk(0, 0);
         if (center == null) {
             return "center chunk missing";
         }
         LightSection[] light = center.getFullChunkSnapshot().getLight();
         int present = 0;
+        int maxSky = 0;
+        int maxBlock = 0;
         for (LightSection section : light) {
-            if (section != null) {
-                present++;
+            if (section == null) {
+                continue;
+            }
+            present++;
+            for (int y = 0; y < 16; y += 5) {
+                for (int x = 0; x < 16; x += 5) {
+                    for (int z = 0; z < 16; z += 5) {
+                        maxSky = Math.max(maxSky, section.getSkyLight(x, y, z));
+                        maxBlock = Math.max(maxBlock, section.getBlockLight(x, y, z));
+                    }
+                }
             }
         }
-        // 关键：读**快照里的**光（copy 之后的值），而不是活的世界对象 ——
-        // 客户端收到的就是快照，两者万一不一致（copy 丢数据/被过滤）会表现成"没光照"。
-        int section = (sampleY >> 4) & 15;
-        int localY = sampleY & 15;
-        LightSection sectionLight = section >= 0 && section < light.length ? light[section] : null;
-        String snapshotSky = "n/a";
-        String snapshotBlock = "n/a";
-        if (sectionLight != null) {
-            snapshotSky = String.valueOf(sectionLight.getSkyLight(0, localY, 0));
-            snapshotBlock = String.valueOf(sectionLight.getBlockLight(0, localY, 0));
-        }
-        return ("center chunk light sections %d/%d, live sky/block @(0,%d,0)=%d/%d, "
-                + "snapshot(section %d) sky/block=%s/%s").formatted(
-                present, light.length, sampleY, center.getSkyLight(0, sampleY, 0),
-                center.getBlockLight(0, sampleY, 0), section, snapshotSky, snapshotBlock);
+        return "center chunk snapshot light: %d/%d sections, max sky=%d, max block=%d".formatted(
+                present, light.length, maxSky, maxBlock);
     }
 
     public static VirtualWorld build(LimboFactory factory, Config cfg) {
