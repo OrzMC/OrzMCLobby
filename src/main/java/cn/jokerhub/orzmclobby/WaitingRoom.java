@@ -52,9 +52,21 @@ public final class WaitingRoom {
                 present++;
             }
         }
-        return "center chunk light sections %d/%d, sky@(0,%d,0)=%d block@(0,%d,0)=%d".formatted(
+        // 关键：读**快照里的**光（copy 之后的值），而不是活的世界对象 ——
+        // 客户端收到的就是快照，两者万一不一致（copy 丢数据/被过滤）会表现成"没光照"。
+        int section = (sampleY >> 4) & 15;
+        int localY = sampleY & 15;
+        LightSection sectionLight = section >= 0 && section < light.length ? light[section] : null;
+        String snapshotSky = "n/a";
+        String snapshotBlock = "n/a";
+        if (sectionLight != null) {
+            snapshotSky = String.valueOf(sectionLight.getSkyLight(0, localY, 0));
+            snapshotBlock = String.valueOf(sectionLight.getBlockLight(0, localY, 0));
+        }
+        return ("center chunk light sections %d/%d, live sky/block @(0,%d,0)=%d/%d, "
+                + "snapshot(section %d) sky/block=%s/%s").formatted(
                 present, light.length, sampleY, center.getSkyLight(0, sampleY, 0),
-                sampleY, center.getBlockLight(0, sampleY, 0));
+                center.getBlockLight(0, sampleY, 0), section, snapshotSky, snapshotBlock);
     }
 
     public static VirtualWorld build(LimboFactory factory, Config cfg) {
