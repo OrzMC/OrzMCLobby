@@ -3,8 +3,6 @@ package cn.jokerhub.orzmclobby;
 import net.elytrium.limboapi.api.LimboFactory;
 import net.elytrium.limboapi.api.chunk.Dimension;
 import net.elytrium.limboapi.api.chunk.VirtualBlock;
-import java.util.ArrayList;
-import java.util.List;
 import net.elytrium.limboapi.api.chunk.VirtualChunk;
 import net.elytrium.limboapi.api.chunk.data.LightSection;
 import net.elytrium.limboapi.api.chunk.VirtualWorld;
@@ -120,15 +118,11 @@ public final class WaitingRoom {
 
         // 天花板：内圈实心 + 外沿玻璃带；灯按格点铺，避免整片顶棚只有一盏
         int ceilY = y0 + h + 1;
-        List<int[]> lamps = new ArrayList<>();
         for (int x = -edge; x <= edge; x++) {
             for (int z = -edge; z <= edge; z++) {
                 boolean rim = Math.abs(x) == edge || Math.abs(z) == edge;
                 boolean lamp = Math.floorMod(x, LAMP_EVERY) == 0 && Math.floorMod(z, LAMP_EVERY) == 0;
                 world.setBlock(x, ceilY, z, rim ? glass : (lamp ? light : wall));
-                if (lamp && !rim) {
-                    lamps.add(new int[] {x, ceilY, z});
-                }
             }
         }
 
@@ -140,7 +134,6 @@ public final class WaitingRoom {
                     world.setBlock(sx, y, sz, accent);
                 }
                 world.setBlock(sx, y0 + h, sz, light);
-                lamps.add(new int[] {sx, y0 + h, sz});
             }
         }
 
@@ -148,7 +141,6 @@ public final class WaitingRoom {
         for (int sx : new int[] {-r, r}) {
             for (int sz : new int[] {-r, r}) {
                 world.setBlock(sx, y0 + h, sz, light);
-                lamps.add(new int[] {sx, y0 + h, sz});
             }
         }
 
@@ -178,18 +170,12 @@ public final class WaitingRoom {
                             continue;
                         }
                         for (int y = y0 - 1; y <= ceilY + 1; y++) {
-                            // 天空光铺满：虚拟世界没有真正的光照引擎，室内也要接近白天亮度
+                            // 天空光 + 方块光都铺满 15：
+                            // - 虚拟世界没有光照引擎，做不出阴影，干脆整屋明亮；
+                            // - 方块光不受"日照系数 / 维度 has_skylight / 世界时间"影响，
+                            //   只靠天空光时下界式/夜间会把室内压成黑的（真机踩过两次）。
                             chunk.setSkyLight(lx, y, lz, (byte) 15);
-                            // 方块光按"到最近一盏灯的曼哈顿距离"衰减，给大厅一点层次（否则整片死白）
-                            int blockLight = 0;
-                            for (int[] lamp : lamps) {
-                                int distance = Math.abs(x - lamp[0]) + Math.abs(y - lamp[1]) + Math.abs(z - lamp[2]);
-                                blockLight = Math.max(blockLight, 15 - distance);
-                                if (blockLight >= 15) {
-                                    break;
-                                }
-                            }
-                            chunk.setBlockLight(lx, y, lz, (byte) Math.max(0, blockLight));
+                            chunk.setBlockLight(lx, y, lz, (byte) 15);
                         }
                     }
                 }
