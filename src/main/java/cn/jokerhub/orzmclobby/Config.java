@@ -1,0 +1,70 @@
+package cn.jokerhub.orzmclobby;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * Plugin configuration, stored as config.json next to the plugin's data directory.
+ */
+public final class Config {
+
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    /** Master switch. */
+    public boolean enabled = true;
+    /** Server everyone is trying to reach. */
+    public String targetServer = "paper";
+    /** Server players land on when the target is unreachable (Velocity `try` fallback). */
+    public String fallbackServer = "hub";
+
+    /** Move players that are stuck on the fallback server back to the target once it is up. */
+    public boolean autoReturnEnabled = true;
+    /** How often (ms) the fallback-server watcher checks the target. */
+    public long autoReturnPollMs = 2000L;
+    /** Verbose logging of the polling loop. */
+    public boolean debug = false;
+
+    /** Give up after this many hand-over attempts per session (prevents whitelist bounce loops). */
+    public int autoReturnMaxAttempts = 3;
+
+    /** Hold players in a LimboAPI virtual world while the target is offline (needs the limboapi plugin). */
+    public boolean waitingRoomEnabled = true;
+    /** Give up and disconnect after this many seconds in the waiting room. */
+    public long waitingRoomMaxWaitSeconds = 900L;
+
+    /** Block palette / geometry of the tiny waiting room. */
+    public String floorBlock = "minecraft:stone_bricks";
+    public String wallBlock = "minecraft:stone_bricks";
+    public String accentBlock = "minecraft:oak_planks";
+    public String glassBlock = "minecraft:glass";
+    public String lightBlock = "minecraft:sea_lantern";
+    /** Room interior half-size in blocks (17 => 17x17 interior). */
+    public int roomRadius = 8;
+    /** Floor height (Y of the first walkable layer). */
+    public int roomBaseY = 64;
+    /** Wall height above the floor. */
+    public int roomWallHeight = 4;
+
+    public static Config load(Path dataDirectory, org.slf4j.Logger logger) {
+        Path file = dataDirectory.resolve("config.json");
+        try {
+            Files.createDirectories(dataDirectory);
+            if (!Files.exists(file)) {
+                String json = GSON.toJson(new Config());
+                Files.write(file, json.getBytes(StandardCharsets.UTF_8));
+                logger.info("Wrote default config to {}", file);
+                return GSON.fromJson(json, Config.class);
+            }
+            String json = Files.readString(file, StandardCharsets.UTF_8);
+            Config loaded = GSON.fromJson(json, Config.class);
+            return loaded == null ? new Config() : loaded;
+        } catch (IOException | RuntimeException e) {
+            logger.warn("Failed to read config.json ({}), using defaults.", e.toString());
+            return new Config();
+        }
+    }
+}

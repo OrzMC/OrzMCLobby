@@ -1,0 +1,114 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "手动补发：要发布的版本号（不带 v，如 1.0.0）"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Resolve release version
+        id: version
+        shell: bash
+        env:
+          MANUAL_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+              echo "::error::只接受稳定语义化版本 tag（vX.Y.Z）"; exit 1; }
+          else
+            version="$MANUAL_VERSION"
+            [[ -n "$version" ]] || { echo "::error::手动发布必须给 version"; exit 1; }
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "构建版本 $version"
+
+      - name: Extract release notes from CHANGELOG.md
+        id: notes
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/release-notes.md"
+          python3 scripts/release_notes.py --version "${{ steps.version.outputs.value }}" --output "$notes"
+          echo "file=$notes" >> "$GITHUB_OUTPUT"
+          echo "- CHANGELOG 字符数: $(wc -c < "$notes")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build and verify release JAR
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.version.outputs.value }}"
+          ./gradlew --no-daemon clean check build "-Pversion=$version"
+          jar_file="$(find build/libs -maxdepth 1 -type f -name 'OrzMCLobby-*.jar' ! -name '*-sources.jar' -print -quit)"
+          test -n "$jar_file"
+          # jar 内 @Plugin(version) 必须等于 tag
+          bash scripts/inspect-jar.sh "$jar_file" "$version"
+          sha256sum "$jar_file" > "$jar_file.sha256"
+          echo "jar=$jar_file" >> "$GITHUB_OUTPUT"
+          echo "checksum=$jar_file.sha256" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release package"
+            echo "- Version: $version"
+            echo "- JAR: $(basename "$jar_file")"
+            echo "- SHA-256: $(cut -d ' ' -f 1 "$jar_file.sha256")"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: plugin-release-${{ steps.version.outputs.value }}
+          path: |
+            ${{ steps.package.outputs.jar }}
+            ${{ steps.package.outputs.checksum }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ steps.package.outputs.jar }}
+            ${{ steps.package.outputs.checksum }}
+          body_path: ${{ steps.notes.outputs.file }}
+          fail_on_unmatched_files: true
+
+      - name: Publish summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Release summary"
+            echo "- Version: ${{ steps.version.outputs.value }}"
+            echo "- JAR: ${{ steps.package.outputs.jar }}"
+          } >> "$GITHUB_STEP_SUMMARY"

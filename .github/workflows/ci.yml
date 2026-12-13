@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # 版本单一来源护栏：@Plugin(version=...) 是编译期常量，和 gradle.properties 必须一致，
+      # 否则发布出来的 jar 元数据版本会与 tag 不符（发布流水线也查一次）。
+      - name: Version consistency (gradle.properties ↔ @Plugin)
+        run: |
+          set -euo pipefail
+          prop="$(sed -n 's/^mod_version=//p' gradle.properties | head -1)"
+          code="$(grep -oE 'version[[:space:]]*=[[:space:]]*"[^"]+"' src/main/java/cn/jokerhub/orzmclobby/OrzMCLobby.java | head -1 | grep -oE '"[^"]+"' | tr -d '"')"
+          echo "gradle.properties=$prop  @Plugin=$code"
+          [ -n "$prop" ] && [ "$prop" = "$code" ] || {
+            echo "::error::gradle.properties 的 mod_version 与 @Plugin(version=...) 不一致"; exit 1; }
+
+      - name: Build
+        run: ./gradlew --no-daemon clean check build
+
+      - name: Inspect plugin JAR
+        run: bash scripts/inspect-jar.sh
+
+      # 发版说明来源是 CHANGELOG.md：当前版本必须有非空小节（发版流水线同样会查）
+      - name: Validate release notes for the current version
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^mod_version=//p' gradle.properties | head -1)"
+          python3 scripts/release_notes.py --version "$version" --output "$RUNNER_TEMP/notes.md"
+          echo "CHANGELOG [$version] 字符数: $(wc -c < "$RUNNER_TEMP/notes.md")"
+
+      - name: Check helper scripts compile
+        run: python3 -m py_compile tools/probe.py scripts/release_notes.py scripts/sync_version_changelog.py
+
+      - name: Upload plugin JAR
+        uses: actions/upload-artifact@v7
+        with:
+          name: plugin-jar
+          path: build/libs/OrzMCLobby-*.jar
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-test-reports
+          path: build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 7

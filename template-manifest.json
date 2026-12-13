@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "template": {
+    "id": "org.orzmc.paper-plugin",
+    "version": "1.0.2",
+    "source_repository": "https://github.com/OrzMC/PluginTemplate"
+  },
+  "upgrade_policy": {
+    "default_ownership": "user",
+    "managed_update_strategy": "three_way_merge_only",
+    "on_conflict": "stop_and_report",
+    "never_force_overwrite": true,
+    "managed_paths": [
+      "template-manifest.json",
+      "settings.gradle.kts",
+      "build.gradle.kts",
+      "gradle.properties",
+      "gradle/**",
+      ".github/workflows/**",
+      ".github/dependabot.yml",
+      "scripts/**",
+      "tests/test_smoke_paper_eula.py",
+      "tests/test_init_project.py",
+      "plugin-core/src/main/java/cn/jokerhub/orzmclobby/core/config/**",
+      "plugin-core/src/main/java/cn/jokerhub/orzmclobby/core/lifecycle/**",
+      "plugin-core/src/main/java/cn/jokerhub/orzmclobby/core/scheduler/**",
+      "plugin-core/src/test/java/cn/jokerhub/orzmclobby/core/config/ConfigServiceTest.java",
+      "plugin-core/src/test/java/cn/jokerhub/orzmclobby/core/lifecycle/ModuleManagerTest.java",
+      "plugin-core/src/test/java/cn/jokerhub/orzmclobby/core/lifecycle/ResourceScopeTest.java",
+      "plugin-core/src/test/java/cn/jokerhub/orzmclobby/core/scheduler/ManagedTaskHandleTest.java",
+      "plugin-core/src/test/java/cn/jokerhub/orzmclobby/core/scheduler/ManagedTaskScopeTest.java",
+      "plugin-paper/src/main/java/cn/jokerhub/orzmclobby/paper/TemplatePlugin.java",
+      "plugin-paper/src/main/java/cn/jokerhub/orzmclobby/paper/command/**",
+      "plugin-paper/src/main/java/cn/jokerhub/orzmclobby/paper/config/**",
+      "plugin-paper/src/main/java/cn/jokerhub/orzmclobby/paper/event/**",
+      "plugin-paper/src/main/java/cn/jokerhub/orzmclobby/paper/scheduler/**",
+      "plugin-paper/src/test/java/cn/jokerhub/orzmclobby/paper/config/PaperYamlConfigStoreTest.java",
+      "plugin-paper/src/test/java/cn/jokerhub/orzmclobby/paper/event/PaperListenerRegistrarTest.java",
+      "plugin-paper/src/main/resources/plugin.yml"
+    ],
+    "protected_paths": [
+      ".git/**",
+      "**/.env",
+      "**/.env.*",
+      "**/*.jks",
+      "**/*.keystore",
+      "**/secrets/**",
+      "**/server.properties",
+      "**/eula.txt",
+      "**/world/**"
+    ]
+  }
+}

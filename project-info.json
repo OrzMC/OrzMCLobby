@@ -1,0 +1,22 @@
+{
+  "project_slug": "orzmc-lobby",
+  "plugin_name": "OrzMCLobby",
+  "package_name": "cn.jokerhub.orzmclobby",
+  "package_path": "cn/jokerhub/orzmclobby",
+  "command_name": "lobby",
+  "permission_prefix": "orzmc.lobby",
+  "project_version": "1.0.0",
+  "project_title": "OrzMC Lobby",
+  "description": "Velocity waiting-room plugin for the OrzMC network",
+  "description_yaml": "\"Velocity waiting-room plugin for the OrzMC network\"",
+  "author": "OrzMC",
+  "license": "MIT",
+  "provenance": {
+    "template_id": "org.orzmc.paper-plugin",
+    "template_version": "1.0.2",
+    "source_repository": "https://github.com/OrzMC/PluginTemplate",
+    "source_commit": "4d5da6d0e3cd023719e84da5b7002e2e31d26821",
+    "project_id": "87bed6cb-d50a-4fbc-a0a5-8649b6f2d489",
+    "initialized_at": "2026-12-13T04:43:35Z"
+  }
+}
