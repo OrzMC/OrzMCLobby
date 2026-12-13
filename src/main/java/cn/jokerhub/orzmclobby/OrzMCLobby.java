@@ -41,7 +41,7 @@ import org.slf4j.Logger;
 @Plugin(
         id = "orzmclobby",
         name = "OrzMC Lobby",
-        version = "1.1.2",
+        version = "1.1.3",
         description = "Virtual waiting room + auto-return for the OrzMC network.",
         authors = {"OrzMC"},
         dependencies = {@Dependency(id = "limboapi", optional = true)}
@@ -111,6 +111,9 @@ public final class OrzMCLobby {
             this.limbo = limboFactory.createLimbo(world)
                     .setName("OrzMC Waiting Room")
                     .setGameMode(GameMode.ADVENTURE)
+                    // 固定白天：虚拟世界不设时间时客户端可能按"夜间"算日照系数，
+                    // 天空光 15 会被乘成 0（整屋发黑）。1000 ticks = 上午。
+                    .setWorldTime(1000L)
                     // 客户端在等待屋里几乎不发包，读超时按“最长等待时间”给足，不能被 60s 踢掉
                     .setReadTimeout((int) Math.min(3_600_000L, Math.max(60L, config.waitingRoomMaxWaitSeconds) * 1000L))
                     .setViewDistance(4)
