@@ -40,10 +40,16 @@ status() {
 
 echo "== 1/5 拷 jar → $PLUGIN_DIR"
 mkdir -p "$PLUGIN_DIR"
-# 保留旧版本一份便于回滚（只留最近一个 .bak）
-find "$PLUGIN_DIR" -maxdepth 1 -name 'OrzMCLobby-*.jar.bak' -delete
-for old in "$PLUGIN_DIR"/OrzMCLobby-*.jar; do
-  [[ -e "$old" ]] && cp -f "$old" "$old.bak"
+# 保留旧版本一份便于回滚（只留最近一个 .bak）；同时清掉**旧构建名**的 jar，
+# 否则同一个 @Plugin(id=orzmclobby) 会在 plugins/ 里出现两份，Velocity 两份都不加载。
+find "$PLUGIN_DIR" -maxdepth 1 -name '*.jar.bak' -delete
+for old in "$PLUGIN_DIR"/OrzMCLobby-*.jar "$PLUGIN_DIR"/orzmclobby-*.jar; do
+  [[ -e "$old" ]] || continue
+  cp -f "$old" "$old.bak"
+  [[ "$(basename "$old")" == "$(basename "$jar")" ]] || {
+    echo "   移除旧构建名同名插件: $(basename "$old")（备份为 .bak）"
+    rm -f "$old"
+  }
 done
 cp -f "$jar" "$PLUGIN_DIR/$(basename "$jar")"
 echo "   $(basename "$jar") ← $(du -h "$jar" | cut -f1)"
