@@ -9,8 +9,12 @@ import net.elytrium.limboapi.api.Limbo;
 import net.elytrium.limboapi.api.LimboSessionHandler;
 import net.elytrium.limboapi.api.player.LimboPlayer;
 import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import java.time.Duration;
+import net.kyori.adventure.title.Title;
 import org.slf4j.Logger;
 
 /**
@@ -31,7 +35,9 @@ public final class WaitingSession implements LimboSessionHandler {
     private BossBar bossBar;
     private ScheduledTask pollTask;
     private ScheduledTask barTask;
+    private ScheduledTask noticeTask;
     private volatile boolean handedOver;
+    private volatile boolean noticeGiven;
 
     public WaitingSession(OrzMCLobby plugin, Player player, RegisteredServer target) {
         this.plugin = plugin;
@@ -87,11 +93,12 @@ public final class WaitingSession implements LimboSessionHandler {
                 }
                 return;
             }
-            handOver();
+            announceHandover();
         }).repeat(Math.max(500L, plugin.getConfig().autoReturnPollMs), TimeUnit.MILLISECONDS).schedule();
 
         this.barTask = proxy.getScheduler().buildTask(plugin, () -> {
-            if (handedOver || bossBar == null || !player.isActive()) {
+            // noticeGiven 之后 bossbar 已经切成绿色的"即将进入"，别再被这里的等待进度覆盖
+            if (handedOver || noticeGiven || bossBar == null || !player.isActive()) {
                 return;
             }
             long elapsed = System.currentTimeMillis() - startedAt;
@@ -102,6 +109,65 @@ public final class WaitingSession implements LimboSessionHandler {
         }).repeat(1L, TimeUnit.SECONDS).schedule();
     }
 
+    /**
+     * 目标服刚刚就绪：先"提醒"（音效 + 屏幕提示 + bossbar 变绿），等 {@code handoverNoticeMs}
+     * 再真正送进目标服。给玩家一点反应时间（也避免"突然被传送走"）。
+     */
+    private void announceHandover() {
+        if (noticeGiven || handedOver) {
+            return;
+        }
+        noticeGiven = true;
+        if (pollTask != null) {
+            pollTask.cancel();
+            pollTask = null;
+        }
+
+        Config cfg = plugin.getConfig();
+        player.sendActionBar(Component.text("服务器已就绪，即将进入 " + targetName + "…")
+                .color(NamedTextColor.GREEN));
+        playSound(cfg.handoverSound, cfg.handoverSoundVolume, cfg.handoverSoundPitch);
+        if (cfg.handoverTitle) {
+            player.showTitle(Title.title(
+                    Component.text("服务器已就绪").color(NamedTextColor.GREEN),
+                    Component.text("正在进入 " + targetName + "…").color(NamedTextColor.WHITE),
+                    Title.Times.times(Duration.ofMillis(200), Duration.ofMillis(1500), Duration.ofMillis(400))));
+        }
+        if (bossBar != null) {
+            bossBar.progress(1.0f);
+            bossBar.color(BossBar.Color.GREEN);
+            bossBar.name(Component.text("服务器已就绪，即将进入…").color(NamedTextColor.GREEN));
+        }
+        logger.info("{} noticed {} is ready, handing over in {}ms.", player.getUsername(), targetName,
+                Math.max(0L, cfg.handoverNoticeMs));
+
+        long delay = Math.max(0L, cfg.handoverNoticeMs);
+        if (delay == 0L) {
+            handOver();
+            return;
+        }
+        noticeTask = proxy.getScheduler()
+                .buildTask(plugin, this::handOver)
+                .delay(delay, TimeUnit.MILLISECONDS)
+                .schedule();
+    }
+
+    /** 放一个提示音；空串 = 不放，非法 key 只记一条 warn（不能因为音效配置写错把交接搞挂）。 */
+    private void playSound(String key, float volume, float pitch) {
+        if (key == null || key.isBlank()) {
+            return;
+        }
+        try {
+            player.playSound(Sound.sound(
+                    Key.key(key),
+                    Sound.Source.MASTER,
+                    Math.max(0.0f, volume),
+                    Math.max(0.1f, pitch)));
+        } catch (RuntimeException e) {
+            logger.warn("invalid handoverSound '{}': {}", key, e.toString());
+        }
+    }
+
     private void handOver() {
         if (handedOver) {
             return;
@@ -109,11 +175,8 @@ public final class WaitingSession implements LimboSessionHandler {
         handedOver = true;
         logger.info("{} is being moved from the waiting room to {}.", player.getUsername(), targetName);
         if (bossBar != null) {
-            bossBar.progress(1.0f);
-            bossBar.color(BossBar.Color.GREEN);
             player.hideBossBar(bossBar);
         }
-        player.sendActionBar(Component.text("服务器已就绪，正在进入…").color(NamedTextColor.GREEN));
         cleanup();
         limboPlayer.disconnect(target);
     }
@@ -126,6 +189,10 @@ public final class WaitingSession implements LimboSessionHandler {
         if (barTask != null) {
             barTask.cancel();
             barTask = null;
+        }
+        if (noticeTask != null) {
+            noticeTask.cancel();
+            noticeTask = null;
         }
     }
 

@@ -5,7 +5,7 @@ OrzMC 测试服的 **Velocity 落点插件**（`orzmclobby`）：目标服没起
 
 - 目标服在线 → 按 `velocity.toml` 的 `try = ["paper"]` 直进（本插件不介入）
 - 目标服离线 → 落到 LimboAPI 虚拟世界（内存生成的 33×33 大厅：玻璃带墙 + 4 根立柱 + 中央天窗，bossbar 提示「服务器启动中」）
-- 目标服就绪 → 2 秒内自动把玩家送过去（就绪用**协议层 status ping** 判定）
+- 目标服就绪 → 先放提示音 + 屏幕提示「服务器已就绪」（默认 1.5 秒），再自动把玩家送过去（就绪用**协议层 status ping** 判定）
 - 可选**自动回送**：玩家先落到兜底服，目标服恢复后自动送回
 
 真实 Java 客户端与 Eaglercraft 网页端均已实测通过。设计背景与踩坑记录见
@@ -63,6 +63,9 @@ tools/deploy.sh          # 拷 jar → 面板 stop → 等 status==0 → open �
 | `waitingRoomMaxWaitSeconds` | `900` | 最长等待；同时决定 LimboAPI 读超时 |
 | `roomRadius` / `roomBaseY` / `roomWallHeight` | `16` / `64` / `7` | 大厅尺寸：`roomRadius=16` → 内部 33×33、外形 35×35×9 |
 | `floorBlock` / `wallBlock` / `accentBlock` / `glassBlock` / `lightBlock` | `stone_bricks` / `stone_bricks` / `oak_planks` / `glass` / `sea_lantern` | 材质 |
+| `handoverNoticeMs` | `1500` | 就绪→真正交接之间的提醒时长；`0` = 立刻送走 |
+| `handoverSound` / `handoverSoundVolume` / `handoverSoundPitch` | `minecraft:block.note_block.bell` / `1.0` / `1.0` | 交接提示音（空串 = 不放） |
+| `handoverTitle` | `true` | 交接前是否弹屏幕中央提示 |
 | `debug` | `false` | 每轮打印玩家所在服务器 |
 
 ## 发版

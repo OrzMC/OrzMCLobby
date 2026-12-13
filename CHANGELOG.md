@@ -9,6 +9,31 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-13
+
+### 新增
+
+- **交接前提醒**：检测到目标服就绪后，不再"瞬间把人送走"，而是先放一声提示音 + 屏幕中央弹
+  「服务器已就绪 / 正在进入 paper…」+ actionbar，bossbar 变绿显示「即将进入…」，等
+  `handoverNoticeMs`（默认 1500ms）再真正交接 —— 玩家有时间知道自己要被送到哪里。
+- 自动回送（`fallbackServer` 那套）前同样会放这声提示音。
+
+### 新增配置
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `handoverNoticeMs` | `1500` | 就绪到真正交接之间的提醒时长；`0` = 立刻送走（1.0.2 行为） |
+| `handoverSound` | `minecraft:block.note_block.bell` | 提示音（Minecraft 音效键）；空串 = 不放声音 |
+| `handoverSoundVolume` | `1.0` | 音量 |
+| `handoverSoundPitch` | `1.0` | 音高 |
+| `handoverTitle` | `true` | 是否弹屏幕中央提示 |
+
+### 升级须知
+
+- 老配置**不需要改**：缺的键会用默认值（`handoverNoticeMs=1500`，即会多 1.5 秒提醒）。
+  想要 1.0.2 那种"立刻交接"，把 `handoverNoticeMs` 设成 `0`。
+- 音效键写错不会影响交接：非法值只记一条 warn 并跳过放音。
+
 ## [1.0.2] - 2026-12-13
 
 ### 修复

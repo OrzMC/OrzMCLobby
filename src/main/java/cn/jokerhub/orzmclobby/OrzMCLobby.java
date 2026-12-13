@@ -24,6 +24,8 @@ import net.elytrium.limboapi.api.Limbo;
 import net.elytrium.limboapi.api.LimboFactory;
 import net.elytrium.limboapi.api.event.LoginLimboRegisterEvent;
 import net.elytrium.limboapi.api.player.GameMode;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.slf4j.Logger;
@@ -38,7 +40,7 @@ import org.slf4j.Logger;
 @Plugin(
         id = "orzmclobby",
         name = "OrzMC Lobby",
-        version = "1.0.2",
+        version = "1.1.0",
         description = "Virtual waiting room + auto-return for the OrzMC network.",
         authors = {"OrzMC"},
         dependencies = {@Dependency(id = "limboapi", optional = true)}
@@ -227,6 +229,7 @@ public final class OrzMCLobby {
                 logger.info("{} is back online, moving {} out of {} (attempt {}).",
                         config.targetServer, player.getUsername(), config.fallbackServer, tries);
                 player.sendActionBar(Component.text("服务器已就绪，正在进入…").color(NamedTextColor.GREEN));
+                playNoticeSound(player);
                 player.createConnectionRequest(target).connect();
             }
             if (config.debug) {
@@ -234,6 +237,23 @@ public final class OrzMCLobby {
             }
         } catch (Throwable t) {
             logger.warn("auto-return poll failed: {}", t.toString());
+        }
+    }
+
+    /** 自动回送前也提醒一声（与等待屋交接同一个配置项）。 */
+    private void playNoticeSound(Player player) {
+        String key = config.handoverSound;
+        if (key == null || key.isBlank()) {
+            return;
+        }
+        try {
+            player.playSound(Sound.sound(
+                    Key.key(key),
+                    Sound.Source.MASTER,
+                    Math.max(0.0f, config.handoverSoundVolume),
+                    Math.max(0.1f, config.handoverSoundPitch)));
+        } catch (RuntimeException e) {
+            logger.warn("invalid handoverSound '{}': {}", key, e.toString());
         }
     }
 
