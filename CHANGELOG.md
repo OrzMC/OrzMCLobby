@@ -7,13 +7,30 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号遵循语义化版本。
 写的时候以"服主拿到这一版需要知道什么"为准：新增 / 变更 / 修复 / **升级须知**。
 
-## [Unreleased]
+## [1.2.1] - 2026-12-13
+
+### 新增
+
+- **`${file:PATH}` 占位**：密钥可以放在插件数据目录里的文件（默认 `plugins/orzmclobby/panel.key`），
+  配置写 `"url": "…&apikey=${file:panel.key}"`。相对路径按数据目录解析，绝对路径原样使用。
+  比环境变量更适合放凭据：文件随实例目录迁移、不进 git，也不会出现在 `docker inspect` 的输出里。
+- 占位没解析出来（环境变量没设 / 文件不存在）时会打一条 WARN，直接写明缺的是哪个 `ENV`/`FILE`
+  —— 否则表现是"面板 401"，很难一眼看出是配置问题。
+
+### 升级须知
+
+- 换 jar 即可。想用文件放密钥：
+  1. 把面板 apikey 写进 `plugins/orzmclobby/panel.key`（一行，无多余内容）；
+  2. 配置里把 `apikey=…` 换成 `apikey=${file:panel.key}`；
+  3. 重启代理。日志里 URL 仍显示 `apikey=***`。
+- `${env:NAME}` 继续支持（容器环境变量方式，需要实例 `docker.env`）。
 
 ### 文档
 
 - 推荐配置改为**睡/醒统一走面板 API**（`wake=http POST open` + `sleep=http POST stop`）：
   生命周期只有一条通道，面板统一记账。`command` / `rcon` 保留为无面板环境的替代方案，
   `rcon` 的取舍（两条通道）写清在 README。
+
 
 ## [1.2.0] - 2026-12-13
 

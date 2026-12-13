@@ -53,7 +53,7 @@ import org.slf4j.Logger;
 @Plugin(
         id = "orzmclobby",
         name = "OrzMC Lobby",
-        version = "1.2.0",
+        version = "1.2.1",
         description = "Virtual waiting room + on-demand server lifecycle for the OrzMC network.",
         authors = {"OrzMC"},
         dependencies = {@Dependency(id = "limboapi", optional = true)}
@@ -189,31 +189,36 @@ public final class OrzMCLobby {
         }
         switch (spec.mode) {
             case "http" -> {
-                String url = Env.expand(spec.url);
-                String missing = Env.hasPlaceholder(spec.url) ? Env.missingEnv(spec.url) : "";
-                if (!missing.isEmpty()) {
-                    logger.warn("{}.{}: 环境变量 {} 未设置，URL 里有空值（很可能认证失败）", server, kind, missing);
-                }
-                return new HttpAction(spec.method, url, spec.timeoutMs);
+                warnMissing(server, kind, spec.url);
+                return new HttpAction(spec.method, Env.expand(spec.url, dataDirectory), spec.timeoutMs);
             }
             case "command" -> {
                 List<String> argv = new ArrayList<>();
                 for (String part : spec.argv) {
-                    argv.add(Env.expand(part));
+                    warnMissing(server, kind, part);
+                    argv.add(Env.expand(part, dataDirectory));
                 }
                 return new CommandAction(argv, spec.timeoutMs);
             }
             case "rcon" -> {
                 String host = registered.getServerInfo().getAddress().getHostString();
-                String password = Env.expand(spec.password);
-                if (Env.hasPlaceholder(spec.password) && Env.missingEnv(spec.password).length() > 0) {
-                    logger.warn("{}.{}: 环境变量 {} 未设置，RCON 认证会失败", server, kind, Env.missingEnv(spec.password));
-                }
+                warnMissing(server, kind, spec.password);
+                String password = Env.expand(spec.password, dataDirectory);
                 return new RconAction(host, spec.port, password, spec.command, spec.timeoutMs);
             }
             default -> {
                 return NoneAction.INSTANCE;
             }
+        }
+    }
+
+    /** 占位没解析出来（环境变量没设 / 密钥文件不存在）时给一条可执行的告警。 */
+    private void warnMissing(String server, String kind, String raw) {
+        List<String> missing = Env.findMissing(raw, dataDirectory);
+        if (!missing.isEmpty()) {
+            logger.warn("{}.{}: 占位未解析 → {}。URL/凭据会带空值，认证大概率失败；"
+                            + "密钥文件放在 plugins/orzmclobby/ 下并用 ${file:文件名} 引用",
+                    server, kind, String.join(", ", missing));
         }
     }
 

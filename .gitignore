@@ -12,3 +12,7 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
+
+# 密钥文件（${file:panel.key} 用）：真实值只留在实例目录 / 本机，绝不入库
+panel.key
+*.key
