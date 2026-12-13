@@ -54,22 +54,40 @@ tools/deploy.sh          # 拷 jar → 面板 stop → 等 status==0 → open �
 每个目标服一条策略：**什么时候睡/醒** 由代理自己判断（status ping 的在线人数 + 队列），
 **怎么睡/醒** 由三种可配置出口执行。默认全部关闭（`mode: "none"`），升级后行为与 1.1.x 完全一致。
 
+**推荐：睡和醒走同一个通道（面板 API）** —— 生命周期只有一条路径，状态由面板统一记账，
+排查时"谁停的、谁起的"没有歧义：
+
 ```json
 "targets": [
   {
     "server": "paper",
     "idle": { "enabled": true, "emptyMinutes": 5, "minUptimeMinutes": 10, "crashWake": true },
-    "wake":  { "mode": "http", "method": "GET",
+    "wake":  { "mode": "http", "method": "POST", "timeoutMs": 5000,
                "url": "http://orzmc-mcsmanager-web:23333/api/protected_instance/open?apikey=${env:ORZMC_PANEL_APIKEY}&daemonId=<daemon>&uuid=<paper-uuid>" },
-    "sleep": { "mode": "rcon", "port": 25575, "command": "stop", "password": "${env:ORZMC_RCON_PASSWORD}" }
+    "sleep": { "mode": "http", "method": "POST", "timeoutMs": 15000,
+               "url": "http://orzmc-mcsmanager-web:23333/api/protected_instance/stop?apikey=${env:ORZMC_PANEL_APIKEY}&daemonId=<daemon>&uuid=<paper-uuid>" }
   },
   {
     "server": "folia",
-    "wake":  { "mode": "http", "method": "GET", "url": "…&uuid=<folia-uuid>" },
-    "sleep": { "mode": "rcon", "port": 25575, "command": "stop", "password": "${env:ORZMC_RCON_PASSWORD}" }
+    "wake":  { "mode": "http", "method": "POST", "url": "…/open?…&uuid=<folia-uuid>" },
+    "sleep": { "mode": "http", "method": "POST", "url": "…/stop?…&uuid=<folia-uuid>" }
   }
 ]
 ```
+
+面板的 `stop` 会把实例配置的 `stopCommand`（`stop`）送进控制台 → 正常存档退出，
+面板状态 `3 → 1 → 0`。**不需要** RCON 密码，也不用碰容器。
+
+**没有面板时**（systemd / docker / 裸进程）用别的出口，同一份代码：
+
+```json
+"wake":  { "mode": "command", "argv": ["systemctl", "start", "minecraft-paper"] },
+"sleep": { "mode": "command", "argv": ["systemctl", "stop", "minecraft-paper"] }
+```
+
+`rcon` 仍然保留（`{"mode":"rcon","port":25575,"command":"stop","password":"${env:…}"}`）——
+适合"只想让后端自己优雅退出、不想给代理任何面板凭据"的场景；代价是休眠和唤醒走了两条不同通道，
+排障时要同时看面板与后端日志。
 
 **出口**（`wake` / `sleep` 各自独立选）：
 

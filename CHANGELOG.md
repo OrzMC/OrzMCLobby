@@ -9,6 +9,12 @@
 
 ## [Unreleased]
 
+### 文档
+
+- 推荐配置改为**睡/醒统一走面板 API**（`wake=http POST open` + `sleep=http POST stop`）：
+  生命周期只有一条通道，面板统一记账。`command` / `rcon` 保留为无面板环境的替代方案，
+  `rcon` 的取舍（两条通道）写清在 README。
+
 ## [1.2.0] - 2026-12-13
 
 ### 新增
