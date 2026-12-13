@@ -70,6 +70,30 @@ Waiting hall lighting: 36 chunk(s), touched 648,
   * verifying `light[]` indexing: `SimpleChunk#getLightSection` is 1-based (`y<0 → 0`, `y>=0 → (y>>4)+1`),
     so we now cover all valid Y.
 
+## Tried `dev-build` too — it does not load at all here
+
+`Dev-build 81c1d04` (2026-12-10, `limboapi-1.2.0.jar`, `major version 69` = Java 25 bytecode) on
+**Velocity 4.3.1-45 / Java 25** fails during plugin init:
+
+```
+[ERROR] com.google.inject.ProvisionException (limboapi)
+Caused by: java.lang.ClassCastException:
+    class com.google.gson.internal.LinkedTreeMap cannot be cast to class java.util.LinkedHashMap
+    at net.elytrium.limboapi.server.item.SimpleItemComponentManager.lambda$static$0(SimpleItemComponentManager.java:79)
+    at net.elytrium.limboapi.server.item.SimpleItemComponentManager.<clinit>(SimpleItemComponentManager.java:78)
+
+[WARN] [com.google.inject.internal.util.LineNumbers]: Failed loading line numbers. ASM is probably out of date.
+    java.lang.IllegalArgumentException: Unsupported class file major version 69
+```
+
+So the dev-build can't be evaluated in this stack at all (we rolled back to the official 1.2.0 jar).
+FYI: this is the same failure we hit earlier with an older dev-build, so it is reproducible:
+
+* `SimpleItemComponentManager` static init casts a Gson `LinkedTreeMap` to `LinkedHashMap` → hard crash
+  (looks like a Gson config/`TypeToken` mismatch on Java 25 / newer Gson);
+* Velocity 4.3.1's bundled ASM cannot read `major version 69` classes, so even the error report degrades
+  (`Unsupported class file major version 69`).
+
 ## Questions
 
 1. Is there any additional step required for the client to honour chunk light in a limbo
