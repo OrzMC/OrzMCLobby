@@ -1,7 +1,8 @@
 # Upstream issue draft — LimboAPI 1.2.0: limbo chunks render unlit on Java clients
 
-> 状态：**草稿**（未提交到上游仓库）。用于向 `Elytrium/LimboAPI` 报 issue。
+> 状态：**已提交** → <https://github.com/Elytrium/LimboAPI/issues/285>（2026-12-13）
 > 触发背景：OrzMC 的等待屋（Velocity 落点插件）在 Java 客户端里整片黑，Eaglercraft 端正常。
+> 下面保留的是**发布时的正文草稿**（含英文模板分节），后续跟进记录追加在文末。
 
 ## Title (suggested)
 
@@ -109,3 +110,12 @@ FYI: this is the same failure we hit earlier with an older dev-build, so it is r
 
 * Proxy is in offline mode, limbo login is handled by LimboAPI (`LoginLimboRegisterEvent` + `addOnJoinCallback`).
 * `spawnPlayer` happens through `LoginLimboRegisterEvent.addOnJoinCallback(...)` → `limbo.spawnPlayer(player, handler)`.
+
+---
+
+## 跟进（提交后）
+
+- 2026-12-13 提交 issue #285（标题 `[BUG] Chunk light is not applied by Java clients in limbo worlds (1.20.4 & 26.3), although the chunk snapshot carries it`）。
+- `/velocity dump` 已在本机生成（`/server/velocity-dump-2026-12-13-16-06-33.json`，已确认不含域名/IP/token），
+  但 `dump.velocitypowered.com` 从这台机器上传失败（连接不通），issue 里说明了可随时贴任意段落。
+- 之后若上游回复/给出版本，回到本文件记录结论；修好后我们的代码**不需要改**（光照数据已正确）。
