@@ -41,6 +41,21 @@ public final class Config {
     /** Give up and disconnect after this many seconds in the waiting room. */
     public long waitingRoomMaxWaitSeconds = 900L;
 
+    /**
+     * 检测到目标服就绪后、真正把人送进去之前，先提醒一下（"准备进服"）。
+     *
+     * <p>这段时间玩家还能在大厅里走动/看清提示，然后才被送走。设为 0 = 立刻送走（1.0.2 的行为）。
+     */
+    public long handoverNoticeMs = 1500L;
+    /** 交接前播放的音效（Minecraft 音效键）；空串 = 不放声音。 */
+    public String handoverSound = "minecraft:block.note_block.bell";
+    /** 音效音量（0–1，>1 会衰减更快）。 */
+    public float handoverSoundVolume = 1.0f;
+    /** 音效音高（0.5–2）。 */
+    public float handoverSoundPitch = 1.0f;
+    /** 交接前是否在屏幕中央弹一行提示（title/subtitle）。 */
+    public boolean handoverTitle = true;
+
     /** Block palette / geometry of the tiny waiting room. */
     public String floorBlock = "minecraft:stone_bricks";
     public String wallBlock = "minecraft:stone_bricks";
