@@ -7,6 +7,8 @@ OrzMC 测试服的 **Velocity 落点插件**（`orzmclobby`）：目标服没起
 - 目标服离线 → 落到 LimboAPI 虚拟世界（内存生成的 33×33 大厅：玻璃带墙 + 4 根立柱 + 中央天窗，bossbar 提示「服务器启动中」）
 - 目标服就绪 → 先放提示音 + 屏幕提示「服务器已就绪」（默认 1.5 秒），再自动把玩家送过去（就绪用**协议层 status ping** 判定）
 - 可选**自动回送**：玩家先落到兜底服，目标服恢复后自动送回
+- 可选**按需启停**（1.2.0+）：目标服空载 N 分钟自动休眠，有人要进（登录 / 切服 / 崩溃掉线）就自动唤醒 ——
+  类似 Exaroton 的 sleep/wake，但执行动作是**可配置出口**，插件本身不认识面板 / docker / systemd
 
 真实 Java 客户端与 Eaglercraft 网页端均已实测通过。设计背景与踩坑记录见
 [`docs/release.md`](docs/release.md) 与父仓库 `docs/orzmclobby-handover.md`。
@@ -47,6 +49,63 @@ tools/deploy.sh          # 拷 jar → 面板 stop → 等 status==0 → open �
    时间戳要紧贴后端日志的 `Done (…)`（差 1 秒内 = 就绪判定没退化成 TCP）；
 3. 后端 `logs/latest.log` 出现 `<玩家名> joined the game` = 交接成功。
 
+## 按需启停（睡 / 醒）
+
+每个目标服一条策略：**什么时候睡/醒** 由代理自己判断（status ping 的在线人数 + 队列），
+**怎么睡/醒** 由三种可配置出口执行。默认全部关闭（`mode: "none"`），升级后行为与 1.1.x 完全一致。
+
+```json
+"targets": [
+  {
+    "server": "paper",
+    "idle": { "enabled": true, "emptyMinutes": 5, "minUptimeMinutes": 10, "crashWake": true },
+    "wake":  { "mode": "http", "method": "GET",
+               "url": "http://orzmc-mcsmanager-web:23333/api/protected_instance/open?apikey=${env:ORZMC_PANEL_APIKEY}&daemonId=<daemon>&uuid=<paper-uuid>" },
+    "sleep": { "mode": "rcon", "port": 25575, "command": "stop", "password": "${env:ORZMC_RCON_PASSWORD}" }
+  },
+  {
+    "server": "folia",
+    "wake":  { "mode": "http", "method": "GET", "url": "…&uuid=<folia-uuid>" },
+    "sleep": { "mode": "rcon", "port": 25575, "command": "stop", "password": "${env:ORZMC_RCON_PASSWORD}" }
+  }
+]
+```
+
+**出口**（`wake` / `sleep` 各自独立选）：
+
+| mode | 说明 | 典型用途 |
+|---|---|---|
+| `none` | 不做任何事（默认） | 只兜人、不启停；灰度 |
+| `http` | 发一个 HTTP 请求（2xx = 已受理） | MCSManager `protected_instance/open|stop`、自建 webhook |
+| `command` | 直接执行 argv（不走 shell，`exit 0` = 成功） | `systemctl start minecraft`、`docker start …` |
+| `rcon` | 向后端发一条 RCON 命令 | **休眠**：`stop` → 正常存档退出，无需任何外部权限 |
+
+- RCON 的**主机自动取** `velocity.toml` 里注册的地址（`MCSM-716c2f:25565` → 同主机的 `25575`），只需配密码。
+- 启动方向不能用 RCON（进程都没了），所以 `sleep: rcon` 常与 `wake: http/command` 搭配。
+- 密钥一律写 `${env:NAME}`：值只留在宿主机 `.env` / 容器环境，`config.json` 可以安全入库，日志里也会脱敏。
+
+**并发语义**（`concurrency`）：
+
+| 键 | 默认 | 作用 |
+|---|---|---|
+| `handoverPerSecond` | `2` | 多人同时就绪时按这个速度逐个送进去，避免把刚起来的后端压垮 |
+| `maxPendingPerTarget` | `60` | 单个目标最多排队的切服玩家 |
+| `wakeBackoffSeconds` | `[20,40,80]` | 唤醒失败的重试间隔；数组长度 = 最多尝试次数 |
+| `wakeGraceSeconds` | `30` | 最后一次尝试后等多久才判定「起不来」 |
+| `sleepCooldownSeconds` | `60` | 两次休眠的最小间隔（防抖） |
+| `crashWakeWindowSeconds` / `crashWakeMaxPerWindow` | `300` / `2` | 崩溃唤醒熔断：窗口内超过次数就暂停自动唤醒 |
+| `tickMs` / `pingIntervalMs` | `250` / `2000` | 看门狗节拍 / 每个目标的 ping 间隔 |
+
+行为要点：
+
+- **同一时刻最多一次唤醒在飞**：N 个玩家同时进也只调一次 `open`，其余人照常进等待屋/排队。
+- **队列非空不许睡**：等待屋有人、或有人排队切服，就绝不休眠。
+- **在线切服**（`/server folia` 而 folia 睡着）：拦下这次连接，**玩家留在原服继续玩**，
+  后台唤醒，就绪后自动送过去；唤醒失败只会提示「仍不可用」，不会把人踢下线。
+- **崩溃兜底**：有玩家的后端掉线时，把玩家兜进等待屋并请求唤醒；熔断窗口内不会无限重启。
+- 若用的是 MCSManager 实例：**休眠必须让它自己 `stop`**（RCON）或走面板 API，
+  不要用 `docker stop` 去动面板管理的容器（会状态漂移，见父仓库 ADR-040）。
+
 ## 配置
 
 `plugins/orzmclobby/config.json`（首次启动自动生成默认值）：
@@ -54,7 +113,9 @@ tools/deploy.sh          # 拷 jar → 面板 stop → 等 status==0 → open �
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `enabled` | `true` | 总开关 |
-| `targetServer` | `"paper"` | 目标服（`velocity.toml` `[servers]` 的键名） |
+| `targetServer` | `"paper"` | 目标服（`velocity.toml` `[servers]` 的键名）；有 `targets` 时只表示「登录时先按谁判定」 |
+| `targets` | `[]` | 按需启停的目标列表（见上一节）；空 = 沿用 `targetServer` 且不启停 |
+| `concurrency` | 见上一节 | 交接限速 / 唤醒退避 / 崩溃熔断 |
 | `fallbackServer` | `""` | 空 = 无兜底；非空才启用「落兜底服 → 目标起来自动回送」 |
 | `autoReturnEnabled` | `true` | 上面那套的开关（`fallbackServer` 为空时自动失效） |
 | `autoReturnPollMs` | `2000` | 轮询间隔，**必须 ≥ 就绪探测超时（1500ms）** |

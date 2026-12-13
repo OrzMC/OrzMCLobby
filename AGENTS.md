@@ -10,11 +10,22 @@ OrzMC 测试服的 **Velocity 代理插件**：目标服离线时把玩家放进
 
 ```
 src/main/java/cn/jokerhub/orzmclobby/
-  OrzMCLobby.java     主类：事件订阅、就绪轮询、自动回送、玩家会话管理
-  Config.java         config.json 反序列化与默认值
-  WaitingRoom.java    虚拟世界搭建（方块/发光/边界）
-  WaitingSession.java 单玩家会话：bossbar、就绪后 disconnect → 目标服
+  OrzMCLobby.java      主类：事件订阅（登录/切服/掉线/连接）、自动回送、目标装配
+  Config.java          config.json：等待屋 + targets[]（启停策略）+ concurrency
+  Env.java             ${env:NAME} 展开与日志脱敏（密钥不进配置/日志）
+  WaitingRoom.java     虚拟世界搭建（方块/发光/边界）
+  WaitingSession.java  单玩家会话：bossbar、被动等待就绪、限速交接
+  TargetRuntime.java   单目标运行态：ping 缓存、等待/切服队列、限速交接、动作提交
+  TargetStateMachine.java  纯逻辑状态机（SLEEPING/STARTING/AWAKE/DRAINING），可单测
+  LifecycleWatchdog.java   唯一 tick 循环（每目标一份 ping，全代理一个任务）
+  lifecycle/
+    LifecycleAction.java  启停动作接口（插件不认识任何平台）
+    HttpAction.java       通用 HTTP 出口（面板/webhook）
+    CommandAction.java    argv 执行（systemctl/docker/脚本，不走 shell）
+    RconAction.java       最小 RCON 客户端（让后端自己 stop）
+    NoneAction.java       空实现（灰度/未配置）
 libs/limboapi-1.2.0.jar   编译期依赖（官方 maven 没有 1.2.0）
+src/test/java/...         状态机 12 例 + Env 4 例（纯逻辑，不依赖 Velocity）
 tools/deploy.sh           部署到测试服（面板 stop/open + 校验加载）
 tools/probe.py            无头协议探针（回归夹具，能力边界见 README）
 scripts/inspect-jar.sh    JAR 门禁：结构 + @Plugin 版本 + 不打包运行时 API
@@ -29,7 +40,7 @@ tools/deploy.sh                            # 部署测试服
 python3 tools/probe.py ProbeBot 127.0.0.1 25565 15   # 无头探针
 ```
 
-## 四条**不能换写法**的硬约束（换回去就会复发，实测过）
+## 八条**不能换写法**的硬约束（换回去就会复发，实测过）
 
 1. **就绪判定必须用协议层 status ping**：`server.ping().get(1500, TimeUnit.MILLISECONDS)`，异常一律当「没好」。
    Paper 容器端口在插件还没加载完时就已经监听 —— TCP 探测实测**早 52 秒**放行，玩家会被送进后端卡
@@ -41,6 +52,15 @@ python3 tools/probe.py ProbeBot 127.0.0.1 25565 15   # 无头探针
    会把刚进去的玩家又挤出来。
 4. **周期任务整体包 `try/catch (Throwable)`**：repeating task 抛一次就静默停止，之后所有轮询消失，
    表现与「未启用」完全一致，极难排查。
+5. **就绪轮询只能有一份**：早期 `WaitingSession` 每个玩家各起一个 2 秒 ping，N 个玩家同时进 =
+   N 份 ping 打在正在启动的后端上。现在是「每目标一份 ping」（`TargetRuntime.pingIfDue`），
+   会话只被动等 `beginHandover()`。
+6. **交接前必须确认 `isOnlineCached()`**：没有这条守卫时，目标还没起来就会把等待屋里的人
+   "送进去"，玩家看到连接失败（1.2.0 开发中实测踩过）。
+7. **状态机只允许 tick 线程改**：事件线程（登录/切服/掉线）只能往 `TargetRuntime.inbox` 丢意图，
+   ping 结果由 netty 线程写 volatile。破坏这条就要加锁，加锁就会在登录路径上死等。
+8. **HTTP 出口必须显式 HTTP/1.1**：`java.net.http` 默认先试 h2c upgrade，MCSManager(Koa)
+   收到 `Upgrade` 头直接关连接（表现为 `header parser received no bytes`）。
 
 ## 平台与环境
 
