@@ -3,6 +3,10 @@ package cn.jokerhub.orzmclobby;
 import net.elytrium.limboapi.api.LimboFactory;
 import net.elytrium.limboapi.api.chunk.Dimension;
 import net.elytrium.limboapi.api.chunk.VirtualBlock;
+import java.util.ArrayList;
+import java.util.List;
+import net.elytrium.limboapi.api.chunk.VirtualChunk;
+import net.elytrium.limboapi.api.chunk.data.LightSection;
 import net.elytrium.limboapi.api.chunk.VirtualWorld;
 
 /**
@@ -31,6 +35,27 @@ public final class WaitingRoom {
         int r = Math.max(4, cfg.roomRadius);
         int h = Math.max(3, cfg.roomWallHeight);
         return "%dx%dx%d (footprint x height)".formatted(2 * r + 3, 2 * r + 3, h + 2);
+    }
+
+    /**
+     * 光照自检：把中心区块的**快照**拆出来，报告有多少个 light section 真正被带上了。
+     *
+     * <p>看快照而不是看内存里的值，因为客户端只认快照（未标记更新的 light section 会被裁掉）。
+     */
+    public static String lightReport(VirtualWorld world) {
+        VirtualChunk center = world.getChunk(0, 0);
+        if (center == null) {
+            return "center chunk missing";
+        }
+        LightSection[] light = center.getFullChunkSnapshot().getLight();
+        int present = 0;
+        for (LightSection section : light) {
+            if (section != null) {
+                present++;
+            }
+        }
+        return "center chunk light sections %d/%d, sky@(0,2,0)=%d block@(0,2,0)=%d".formatted(
+                present, light.length, center.getSkyLight(0, 2, 0), center.getBlockLight(0, 2, 0));
     }
 
     public static VirtualWorld build(LimboFactory factory, Config cfg) {
@@ -94,11 +119,15 @@ public final class WaitingRoom {
 
         // 天花板：内圈实心 + 外沿玻璃带；灯按格点铺，避免整片顶棚只有一盏
         int ceilY = y0 + h + 1;
+        List<int[]> lamps = new ArrayList<>();
         for (int x = -edge; x <= edge; x++) {
             for (int z = -edge; z <= edge; z++) {
                 boolean rim = Math.abs(x) == edge || Math.abs(z) == edge;
                 boolean lamp = Math.floorMod(x, LAMP_EVERY) == 0 && Math.floorMod(z, LAMP_EVERY) == 0;
                 world.setBlock(x, ceilY, z, rim ? glass : (lamp ? light : wall));
+                if (lamp && !rim) {
+                    lamps.add(new int[] {x, ceilY, z});
+                }
             }
         }
 
@@ -110,6 +139,7 @@ public final class WaitingRoom {
                     world.setBlock(sx, y, sz, accent);
                 }
                 world.setBlock(sx, y0 + h, sz, light);
+                lamps.add(new int[] {sx, y0 + h, sz});
             }
         }
 
@@ -117,6 +147,7 @@ public final class WaitingRoom {
         for (int sx : new int[] {-r, r}) {
             for (int sz : new int[] {-r, r}) {
                 world.setBlock(sx, y0 + h, sz, light);
+                lamps.add(new int[] {sx, y0 + h, sz});
             }
         }
 
@@ -128,9 +159,41 @@ public final class WaitingRoom {
             }
         }
 
-        // 亮一点：等待时看什么都清楚（天空光 + 方块光）
-        world.fillSkyLight(15);
-        world.fillBlockLight(12);
+        // ── 光照：必须**逐点**写，不能用 world.fillSkyLight/fillBlockLight ──
+        // LimboAPI 的 fill* 直接改 LightSection 里的 NibbleArray3D，**不更新 LightSection#lastUpdate**；
+        // 而 SimpleChunk.createSnapshot 只把「lastUpdate 有更新」的 light section 塞进发给客户端的
+        // chunk 包 → 用 fill* 时 Java 客户端收到的是"没有光照"的区块（整片黑，真机踩过）；
+        // Eaglercraft 客户端不消费光照数据，所以那边看着正常。
+        // 逐点写走的是 VirtualChunk#setSkyLight/setBlockLight → LightSection#setSkyLight
+        // （内部 lastUpdate = nanoTime），快照才会带上光照。
+        for (int cx = -edge >> 4; cx <= edge >> 4; cx++) {
+            for (int cz = -edge >> 4; cz <= edge >> 4; cz++) {
+                VirtualChunk chunk = world.getChunkOrNew(cx, cz);
+                for (int lx = 0; lx < 16; lx++) {
+                    for (int lz = 0; lz < 16; lz++) {
+                        int x = (cx << 4) + lx;
+                        int z = (cz << 4) + lz;
+                        if (Math.abs(x) > edge || Math.abs(z) > edge) {
+                            continue;
+                        }
+                        for (int y = y0 - 1; y <= ceilY + 1; y++) {
+                            // 天空光铺满：虚拟世界没有真正的光照引擎，室内也要接近白天亮度
+                            chunk.setSkyLight(lx, y, lz, (byte) 15);
+                            // 方块光按"到最近一盏灯的曼哈顿距离"衰减，给大厅一点层次（否则整片死白）
+                            int blockLight = 0;
+                            for (int[] lamp : lamps) {
+                                int distance = Math.abs(x - lamp[0]) + Math.abs(y - lamp[1]) + Math.abs(z - lamp[2]);
+                                blockLight = Math.max(blockLight, 15 - distance);
+                                if (blockLight >= 15) {
+                                    break;
+                                }
+                            }
+                            chunk.setBlockLight(lx, y, lz, (byte) Math.max(0, blockLight));
+                        }
+                    }
+                }
+            }
+        }
 
         return world;
     }
