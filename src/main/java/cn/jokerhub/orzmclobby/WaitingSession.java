@@ -45,7 +45,12 @@ public final class WaitingSession implements LimboSessionHandler {
     @Override
     public void onSpawn(Limbo server, LimboPlayer limboPlayer) {
         this.limboPlayer = limboPlayer;
-        limboPlayer.disableFalling();
+        // 注意：**不能**用 disableFalling()。LimboAPI 的实现是发一个 abilities 包
+        //   flying = 1, allowFlying = 1, flySpeed = 0, walkSpeed = 0
+        // 两个速度都是 0 → 玩家进等待屋后**走不动也飞不动**（真机反馈"刚进等待屋无法移动"）。
+        // enableFalling() 才是我们想要的：清掉 flying 位 + 恢复默认速度（0.05 / 0.1），
+        // 也就是"正常站在地上走"。玩家出生在大厅地面上（floor 在 y0，spawn 在 y0+1），不会掉下去。
+        limboPlayer.enableFalling();
 
         this.bossBar = BossBar.bossBar(
                 Component.text("正在等待 " + targetName + " 启动…").color(NamedTextColor.AQUA),
