@@ -9,6 +9,21 @@
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-13
+
+### 修复
+
+- **进等待屋后玩家无法移动**：`WaitingSession.onSpawn` 原来调 `limboPlayer.disableFalling()`，
+  而 LimboAPI 的该方法是发 `abilities = flying(2) | allowFlying(4)` 且 **flySpeed = 0、walkSpeed = 0**
+  —— 两个速度都置 0，玩家被"冻"在原地，走不动也飞不动。改成 `enableFalling()`（清掉 flying 位 +
+  恢复默认速度 0.05/0.1），现在可以在大厅里正常走动。
+
+### 升级须知
+
+- 只影响等待屋里的移动，不改触发/轮询/交接行为；直接换 jar 即可（配置无需改动）。
+- 1.0.1 的大厅尺寸（`roomRadius=16`/`roomWallHeight=7`）仍然只有**在 config.json 里显式写上**才属于你，
+  删掉或没改的服还是老尺寸（见 1.0.1 的说明）。
+
 ## [1.0.1] - 2026-12-13
 
 等待屋改成**大厅**：开门等待时可能同时进来很多人，原来的 17×17 小房间显得拥挤。
