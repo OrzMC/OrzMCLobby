@@ -32,6 +32,18 @@ dependencies {
     // LimboAPI 1.2.0 不在官方 maven（只到 1.1.27），用仓库内 jar：
     // 详见 docs/release.md「LimboAPI 依赖」与交接文档。
     compileOnly(files("libs/limboapi-1.2.0.jar"))
+
+    // 纯逻辑单测（状态机 / 配置 / 脱敏），不依赖 Velocity 运行时
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.test {
+    useJUnitPlatform()
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
 
 java {

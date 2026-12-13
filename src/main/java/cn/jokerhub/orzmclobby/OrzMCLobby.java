@@ -1,9 +1,16 @@
 package cn.jokerhub.orzmclobby;
 
+import cn.jokerhub.orzmclobby.lifecycle.CommandAction;
+import cn.jokerhub.orzmclobby.lifecycle.HttpAction;
+import cn.jokerhub.orzmclobby.lifecycle.LifecycleAction;
+import cn.jokerhub.orzmclobby.lifecycle.NoneAction;
+import cn.jokerhub.orzmclobby.lifecycle.RconAction;
 import com.google.inject.Inject;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
+import com.velocitypowered.api.event.player.KickedFromServerEvent;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
+import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Dependency;
@@ -15,14 +22,17 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.scheduler.ScheduledTask;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import net.elytrium.limboapi.api.Limbo;
-import net.elytrium.limboapi.api.chunk.VirtualWorld;
 import net.elytrium.limboapi.api.LimboFactory;
+import net.elytrium.limboapi.api.chunk.VirtualWorld;
 import net.elytrium.limboapi.api.event.LoginLimboRegisterEvent;
 import net.elytrium.limboapi.api.player.GameMode;
 import net.kyori.adventure.key.Key;
@@ -32,17 +42,19 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.slf4j.Logger;
 
 /**
- * Two related jobs:
+ * Three related jobs:
  * 1. Waiting room: while the target server is offline, hold incoming players in a tiny in-memory
  *    room served by LimboAPI, then hand them over as soon as the target answers a ping.
- * 2. Auto return: players that already fell back to the fallback server are moved to the target
+ * 2. Lifecycle: 每个目标服可以「空载自动休眠 / 有人要进就唤醒」，动作通过可插拔出口
+ *    （http / command / rcon / none）执行 —— 插件本身不认识面板、docker 或 systemd。
+ * 3. Auto return: players that already fell back to the fallback server are moved to the target
  *    once it becomes reachable.
  */
 @Plugin(
         id = "orzmclobby",
         name = "OrzMC Lobby",
-        version = "1.1.7",
-        description = "Virtual waiting room + auto-return for the OrzMC network.",
+        version = "1.2.0",
+        description = "Virtual waiting room + on-demand server lifecycle for the OrzMC network.",
         authors = {"OrzMC"},
         dependencies = {@Dependency(id = "limboapi", optional = true)}
 )
@@ -54,6 +66,11 @@ public final class OrzMCLobby {
 
     private Config config;
     private Limbo limbo;
+    private LifecycleWatchdog watchdog;
+
+    private final Map<String, TargetRuntime> targets = new LinkedHashMap<>();
+    private final List<TargetRuntime> targetList = new ArrayList<>();
+    private TargetRuntime defaultTarget;
 
     private final Set<UUID> gaveUp = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Integer> attempts = new ConcurrentHashMap<>();
@@ -89,9 +106,11 @@ public final class OrzMCLobby {
         if (config.waitingRoomEnabled) {
             initWaitingRoom();
         }
+        initTargets();
+
         boolean hasFallback = config.fallbackServer != null && !config.fallbackServer.isBlank();
-        logger.info("OrzMC Lobby enabled: target={}, fallback={}, autoReturn={}, waitingRoom={}",
-                config.targetServer, hasFallback ? config.fallbackServer : "none",
+        logger.info("OrzMC Lobby enabled: targets=[{}], fallback={}, autoReturn={}, waitingRoom={}",
+                String.join(", ", targets.keySet()), hasFallback ? config.fallbackServer : "none",
                 config.autoReturnEnabled && hasFallback, limbo != null);
         if (config.autoReturnEnabled && hasFallback) {
             startAutoReturn();
@@ -127,11 +146,86 @@ public final class OrzMCLobby {
         }
     }
 
+    /** 建目标运行态：每个目标一份状态机 / ping 缓存 / 队列；动作出口按配置装配。 */
+    private void initTargets() {
+        long now = System.currentTimeMillis();
+        List<Config.Target> configured = config.targets;
+        List<TargetRuntime> built = new ArrayList<>();
+        // 先建看门狗（拿动作线程池 + 注册表），再建运行态（运行态需要它提交动作）
+        LifecycleWatchdog wd = new LifecycleWatchdog(this);
+        for (Config.Target t : configured) {
+            if (t.server == null || t.server.isBlank()) {
+                continue;
+            }
+            RegisteredServer server = proxy.getServer(t.server).orElse(null);
+            if (server == null) {
+                logger.warn("target '{}' 不在 velocity.toml 的 [servers] 里，跳过其启停策略", t.server);
+                continue;
+            }
+            LifecycleAction wake = action(t.server, "wake", t.wake, server);
+            LifecycleAction sleep = action(t.server, "sleep", t.sleep, server);
+            TargetRuntime rt = new TargetRuntime(this, t, config.concurrency, server, wake, sleep, wd.actions(), now);
+            built.add(rt);
+            wd.register(rt);
+            targets.put(t.server.toLowerCase(java.util.Locale.ROOT), rt);
+            logger.info("target '{}': wake={} sleep={} idle={}min minUptime={}min crashWake={}",
+                    t.server, wake.describe(), sleep.describe(), t.idle.emptyMinutes,
+                    t.idle.minUptimeMinutes, t.idle.crashWake);
+        }
+        this.targetList.clear();
+        this.targetList.addAll(built);
+        this.defaultTarget = built.isEmpty() ? null : built.get(0);
+        if (!built.isEmpty()) {
+            this.watchdog = wd;
+            wd.start();
+        } else {
+            wd.stop();
+        }
+    }
+
+    private LifecycleAction action(String server, String kind, Config.Action spec, RegisteredServer registered) {
+        if (spec == null || spec.isNone()) {
+            return NoneAction.INSTANCE;
+        }
+        switch (spec.mode) {
+            case "http" -> {
+                String url = Env.expand(spec.url);
+                String missing = Env.hasPlaceholder(spec.url) ? Env.missingEnv(spec.url) : "";
+                if (!missing.isEmpty()) {
+                    logger.warn("{}.{}: 环境变量 {} 未设置，URL 里有空值（很可能认证失败）", server, kind, missing);
+                }
+                return new HttpAction(spec.method, url, spec.timeoutMs);
+            }
+            case "command" -> {
+                List<String> argv = new ArrayList<>();
+                for (String part : spec.argv) {
+                    argv.add(Env.expand(part));
+                }
+                return new CommandAction(argv, spec.timeoutMs);
+            }
+            case "rcon" -> {
+                String host = registered.getServerInfo().getAddress().getHostString();
+                String password = Env.expand(spec.password);
+                if (Env.hasPlaceholder(spec.password) && Env.missingEnv(spec.password).length() > 0) {
+                    logger.warn("{}.{}: 环境变量 {} 未设置，RCON 认证会失败", server, kind, Env.missingEnv(spec.password));
+                }
+                return new RconAction(host, spec.port, password, spec.command, spec.timeoutMs);
+            }
+            default -> {
+                return NoneAction.INSTANCE;
+            }
+        }
+    }
+
     @Subscribe
     public void onProxyShutdown(ProxyShutdownEvent event) {
         if (autoReturnTask != null) {
             autoReturnTask.cancel();
             autoReturnTask = null;
+        }
+        if (watchdog != null) {
+            watchdog.stop();
+            watchdog = null;
         }
         if (limbo != null) {
             limbo.dispose();
@@ -139,34 +233,147 @@ public final class OrzMCLobby {
         }
     }
 
+    // ---------------------------------------------------------------- 展示用查询
+
+    public String displayName(String server) {
+        TargetRuntime rt = runtime(server);
+        return rt == null ? server : rt.config().displayName();
+    }
+
+    /** 等待屋文案里的阶段说明。 */
+    public String phaseLabel(String server) {
+        TargetRuntime rt = runtime(server);
+        if (rt == null) {
+            return "上线";
+        }
+        return switch (rt.phase()) {
+            case STARTING -> "启动中";
+            case DRAINING -> "重启中";
+            case SLEEPING -> "上线";
+            case AWAKE -> "准备就绪";
+        };
+    }
+
+    public void notifyHandoverSound(Player player) {
+        String key = config.handoverSound;
+        if (key == null || key.isBlank()) {
+            return;
+        }
+        try {
+            player.playSound(Sound.sound(
+                    Key.key(key),
+                    Sound.Source.MASTER,
+                    Math.max(0.0f, config.handoverSoundVolume),
+                    Math.max(0.1f, config.handoverSoundPitch)));
+        } catch (RuntimeException e) {
+            logger.warn("invalid handoverSound '{}': {}", key, e.toString());
+        }
+    }
+
+    private TargetRuntime runtime(String server) {
+        return server == null ? null : targets.get(server.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    // ---------------------------------------------------------------- 事件
+
     /** Fired by LimboAPI during login, before Velocity routes the player to a backend. */
     @Subscribe
     public void onLoginLimboRegister(LoginLimboRegisterEvent event) {
-        if (config == null || limbo == null || !config.waitingRoomEnabled) {
+        if (config == null || limbo == null || !config.waitingRoomEnabled || defaultTarget == null) {
             return;
         }
         Player player = event.getPlayer();
-        RegisteredServer target = proxy.getServer(config.targetServer).orElse(null);
+        TargetRuntime rt = defaultTarget;
         if (config.debug) {
-            logger.info("[debug] login event for {} (limbo={}, target={})",
-                    player.getUsername(), limbo != null, target == null ? "MISSING" : config.targetServer);
+            logger.info("[debug] login event for {} (target={})", player.getUsername(), rt.config().server);
         }
-        if (target == null) {
-            return;
-        }
-        if (isServerOnline(target)) {
+        // 登录时做一次同步 ping：错过它的代价是玩家被送进还没加载完的后端（卡"连接中"30 秒）
+        if (rt.pingBlocking(1500L)) {
             return;
         }
         logger.info("{} tried to join while {} is offline, holding in the waiting room.",
-                player.getUsername(), config.targetServer);
+                player.getUsername(), rt.config().server);
         event.addOnJoinCallback(() -> {
             try {
-                limbo.spawnPlayer(player, new WaitingSession(this, player, target));
+                WaitingSession session = new WaitingSession(this, player, rt.server());
+                rt.addWaiting(session);
+                limbo.spawnPlayer(player, session);
             } catch (Throwable t) {
                 logger.error("Failed to spawn {} into the waiting room.", player.getUsername(), t);
                 player.disconnect(Component.text("大厅暂时不可用，请稍后再试。").color(NamedTextColor.RED));
             }
         });
+    }
+
+    /**
+     * 在线切服：目标服睡着就先拦住，让玩家留在原服，同时后台唤醒。
+     *
+     * <p>只在「玩家已经在某个后端里」时生效；登录时的首次连接走 {@link #onLoginLimboRegister}，
+     * 两条路径不能互相打架（否则玩家会既没进等待屋、也没连上任何一个服）。
+     */
+    @Subscribe
+    public void onServerPreConnect(ServerPreConnectEvent event) {
+        Player player = event.getPlayer();
+        if (player.getCurrentServer().isEmpty()) {
+            return;
+        }
+        TargetRuntime rt = runtime(event.getOriginalServer().getServerInfo().getName());
+        if (rt == null || !rt.wakeEnabled()) {
+            return;
+        }
+        if (rt.isOnlineCached()) {
+            return;
+        }
+        // 缓存可能落后 2 秒；切服是玩家主动的一次性动作，允许同步确认一次
+        if (rt.pingBlocking(1200L)) {
+            return;
+        }
+        event.setResult(ServerPreConnectEvent.ServerResult.denied());
+        String name = rt.config().displayName();
+        player.sendActionBar(Component.text("正在唤醒 " + name + "（约 1–2 分钟），就绪后自动送你过去；你先留在 "
+                + displayName(player.getCurrentServer().map(c -> c.getServerInfo().getName()).orElse(""))
+                + " 继续玩").color(NamedTextColor.YELLOW));
+        logger.info("{} 想切到 {}，但它处于休眠：已拦下并请求唤醒", player.getUsername(), name);
+        rt.requestSwitch(player);
+    }
+
+    /**
+     * 后端崩溃/被外部停掉：把玩家兜进等待屋并请求唤醒，而不是让 Velocity 直接把人踢出代理。
+     *
+     * <p>LimboAPI 的 {@code spawnPlayer} 支持「已登录玩家」，所以这里不需要先断开。
+     */
+    @Subscribe
+    public void onKicked(KickedFromServerEvent event) {
+        if (limbo == null || config == null || !config.waitingRoomEnabled) {
+            return;
+        }
+        Player player = event.getPlayer();
+        TargetRuntime rt = runtime(event.getServer().getServerInfo().getName());
+        if (rt == null || !rt.wakeEnabled() || !rt.config().idle.crashWake) {
+            return;
+        }
+        // 登录阶段失败：玩家本来就在等待屋里等，别重复 spawn
+        if (event.kickedDuringLogin() || player.getCurrentServer().isEmpty() || rt.isWaiting(player.getUniqueId())) {
+            return;
+        }
+        logger.warn("{} 从 {} 掉线（崩溃或被外部停止），兜进等待屋并请求唤醒",
+                player.getUsername(), rt.config().server);
+        rt.noteCrash();
+        event.setResult(KickedFromServerEvent.Notify.create(Component.text(
+                rt.config().displayName() + " 掉线了，正在尝试重启…").color(NamedTextColor.YELLOW)));
+        proxy.getScheduler().buildTask(this, () -> {
+            try {
+                if (!player.isActive()) {
+                    return;
+                }
+                WaitingSession session = new WaitingSession(this, player, rt.server());
+                rt.addWaiting(session);
+                limbo.spawnPlayer(player, session);
+            } catch (Throwable t) {
+                logger.error("Failed to move {} into the waiting room after a kick.", player.getUsername(), t);
+                player.disconnect(Component.text("服务器掉线，请稍后重连。").color(NamedTextColor.RED));
+            }
+        }).schedule();
     }
 
     @Subscribe
@@ -175,7 +382,12 @@ public final class OrzMCLobby {
         String name = event.getServer().getServerInfo().getName();
         connectedTo.put(id, name);
         // 成功落到目标服：清空计数/放弃标记，避免后续轮询重复发起连接
-        if (config.targetServer.equalsIgnoreCase(name)) {
+        TargetRuntime rt = runtime(name);
+        if (rt != null) {
+            attempts.remove(id);
+            gaveUp.remove(id);
+        }
+        if (config.targetServer != null && config.targetServer.equalsIgnoreCase(name)) {
             attempts.remove(id);
             gaveUp.remove(id);
         }
@@ -236,7 +448,7 @@ public final class OrzMCLobby {
                 logger.info("{} is back online, moving {} out of {} (attempt {}).",
                         config.targetServer, player.getUsername(), config.fallbackServer, tries);
                 player.sendActionBar(Component.text("服务器已就绪，正在进入…").color(NamedTextColor.GREEN));
-                playNoticeSound(player);
+                notifyHandoverSound(player);
                 player.createConnectionRequest(target).connect();
             }
             if (config.debug) {
@@ -247,29 +459,15 @@ public final class OrzMCLobby {
         }
     }
 
-    /** 自动回送前也提醒一声（与等待屋交接同一个配置项）。 */
-    private void playNoticeSound(Player player) {
-        String key = config.handoverSound;
-        if (key == null || key.isBlank()) {
-            return;
-        }
-        try {
-            player.playSound(Sound.sound(
-                    Key.key(key),
-                    Sound.Source.MASTER,
-                    Math.max(0.0f, config.handoverSoundVolume),
-                    Math.max(0.1f, config.handoverSoundPitch)));
-        } catch (RuntimeException e) {
-            logger.warn("invalid handoverSound '{}': {}", key, e.toString());
-        }
-    }
-
     @Subscribe
     public void onDisconnect(DisconnectEvent event) {
         UUID id = event.getPlayer().getUniqueId();
         connectedTo.remove(id);
         attempts.remove(id);
         gaveUp.remove(id);
+        for (TargetRuntime rt : targetList) {
+            rt.removePlayer(event.getPlayer());
+        }
     }
 
     /**
@@ -293,5 +491,4 @@ public final class OrzMCLobby {
             return false;
         }
     }
-
 }

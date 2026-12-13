@@ -9,6 +9,42 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-13
+
+### 新增
+
+- **按需启停（睡 / 醒）**：每个目标服可以「空载 N 分钟自动休眠、有人要进就自动唤醒」，
+  类似 Exaroton 的 sleep/wake。三件事由代理自己判断（都来自 status ping 与队列，不需要外部系统）：
+  - 空载：`players.online == 0` 连续 `emptyMinutes`，且已运行 ≥ `minUptimeMinutes`；
+  - 有需求：登录被兜进等待屋、在线切服被拦下、后端崩溃有玩家掉线；
+  - 就绪：ping 成功（不是 TCP 连通），成功后才按 `handoverPerSecond` 限速放人进去。
+- **可插拔执行出口**（`wake` / `sleep` 各自独立选 `mode`）：`none` / `http` / `command` / `rcon`。
+  插件里没有任何平台专属代码 —— MCSManager、systemd、docker、自定义脚本都只是配置。
+  密钥写 `${env:NAME}`，日志自动脱敏。
+- **多目标**：`targets[]` 支持 paper + folia 各自独立的空闲计时、唤醒去重与队列。
+- **在线切服保护**：`/server folia` 而 folia 睡着时，拦下连接并**让玩家留在原服**，
+  后台唤醒，就绪后自动送过去；失败只提示、不踢人。
+- **崩溃兜底**：有玩家的后端掉线时把玩家兜进等待屋并请求唤醒，带熔断
+  （`crashWakeWindowSeconds` / `crashWakeMaxPerWindow`），避免崩溃循环。
+- 单元测试（`src/test`）：状态机 12 例 + 配置/脱敏 4 例，覆盖空闲计时、最短运行、队列非空不睡、
+  唤醒去重与退避、预算重置、熔断、休眠失败回滚。
+
+### 变更
+
+- **就绪轮询从「每玩家一个 2 秒 ping」改为「每目标一个」**：N 个玩家同时等待时，
+  ping 次数从 `N × 0.5/秒` 降到 `1/秒`（此前正好打在正在启动的后端上）。
+- 等待屋的 bossbar 文案会区分「启动中 / 重启中 / 上线」。
+- `Config` 增加 `targets[]` 与 `concurrency`；**旧配置无需改动**（没有 `targets` 时行为与 1.1.x 完全一致）。
+
+### 升级须知
+
+- 换 jar 即可，**默认不启用任何启停**（所有 `mode` 默认 `none`）。
+- 想启用时按 README「按需启停」一节加 `targets`；用 MCSManager 托管实例的机器，
+  建议 `sleep: rcon` + `wake: http`（面板 `protected_instance/open`），
+  **不要**用 `docker stop` 动面板管理的容器。
+- RCON 需要后端 `server.properties` 里 `enable-rcon=true` 并设置密码（测试服已开）。
+
+
 ## [1.1.7] - 2026-12-13
 
 ### 修复
