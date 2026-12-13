@@ -42,7 +42,7 @@ public final class WaitingRoom {
      *
      * <p>看快照而不是看内存里的值，因为客户端只认快照（未标记更新的 light section 会被裁掉）。
      */
-    public static String lightReport(VirtualWorld world) {
+    public static String lightReport(VirtualWorld world, int sampleY) {
         VirtualChunk center = world.getChunk(0, 0);
         if (center == null) {
             return "center chunk missing";
@@ -54,8 +54,9 @@ public final class WaitingRoom {
                 present++;
             }
         }
-        return "center chunk light sections %d/%d, sky@(0,2,0)=%d block@(0,2,0)=%d".formatted(
-                present, light.length, center.getSkyLight(0, 2, 0), center.getBlockLight(0, 2, 0));
+        return "center chunk light sections %d/%d, sky@(0,%d,0)=%d block@(0,%d,0)=%d".formatted(
+                present, light.length, sampleY, center.getSkyLight(0, sampleY, 0),
+                sampleY, center.getBlockLight(0, sampleY, 0));
     }
 
     public static VirtualWorld build(LimboFactory factory, Config cfg) {
