@@ -9,6 +9,23 @@
 
 ## [Unreleased]
 
+## [1.1.6] - 2026-12-13
+
+### 修复（尝试）
+
+- **Java 客户端（1.20.4 与 26.3 都一样）大厅整片黑**，而 Eaglercraft 正常、快照里也确有光照
+  （自检 `18/18 sections, max sky/block=15`）→ 判断是"光落在哪个 section"对不上：
+  LimboAPI 的 `light[]` 索引带世界最小 Y 偏移，如果与发给客户端的维度高度/掩码不一致，
+  我们按房间包围盒写的那几个 section 就会被客户端映射到别的层（房间那层仍是 0）。
+- 改法：**把每个 chunk 的所有 section 都用 `fillSkyLight/fillBlockLight(15)` 灌满**，
+  再逐 section `setSkyLight/setBlockLight` 碰一下刷新 `lastUpdate`（不刷新的话快照会把 light section 裁掉）。
+  这样不管客户端怎么映射，房间所在层都一定是 15。
+- 启动日志新增 `touched N`（逐 section 更新的次数）便于确认这条路径真的执行了。
+
+### 升级须知
+
+- 换 jar 即可，配置无需改动；行为（触发/轮询/交接）不受影响。
+
 ## [1.1.4] - 2026-12-13
 
 ### 变更（诊断）
