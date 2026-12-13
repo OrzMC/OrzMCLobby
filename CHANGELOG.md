@@ -9,6 +9,26 @@
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-13
+
+### 修复
+
+- **Java 客户端里大厅有一大片是黑的**（Eaglercraft 里正常）。原来用 `world.fillSkyLight(15)` /
+  `fillBlockLight(12)` 铺光，而 LimboAPI 的 `fill*` 直接改 `LightSection` 里的 `NibbleArray3D`、
+  **不更新 `LightSection#lastUpdate`**；`SimpleChunk.createSnapshot` 只把「lastUpdate 有更新」的
+  light section 塞进发给客户端的 chunk 包 → 客户端收到的是没有光照的区块（整片黑）。
+  Eaglercraft 客户端不消费光照数据，所以那边看不出问题。
+  改成**逐点** `VirtualChunk#setSkyLight/setBlockLight`（走 `LightSection#setSkyLight`，内部刷新
+  `lastUpdate`），快照才会带上光照。
+- 光照做得有层次：天空光铺满（虚拟世界没有光照引擎，室内也要接近白天亮度）；方块光按
+  「到最近一盏灯的曼哈顿距离」衰减，灯下亮、远处暗，不再是整片死白。
+- 启动日志新增自检行 `Waiting hall lighting: N chunk(s), center chunk light sections 1/1, sky@…=15`
+  —— 以后换 LimboAPI 版本时能一眼看出光照有没有被快照裁掉。
+
+### 升级须知
+
+- 换 jar 即可，配置无需改动。
+
 ## [1.1.0] - 2026-12-13
 
 ### 新增

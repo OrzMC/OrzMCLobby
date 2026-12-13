@@ -21,6 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import net.elytrium.limboapi.api.Limbo;
+import net.elytrium.limboapi.api.chunk.VirtualWorld;
 import net.elytrium.limboapi.api.LimboFactory;
 import net.elytrium.limboapi.api.event.LoginLimboRegisterEvent;
 import net.elytrium.limboapi.api.player.GameMode;
@@ -40,7 +41,7 @@ import org.slf4j.Logger;
 @Plugin(
         id = "orzmclobby",
         name = "OrzMC Lobby",
-        version = "1.1.0",
+        version = "1.1.1",
         description = "Virtual waiting room + auto-return for the OrzMC network.",
         authors = {"OrzMC"},
         dependencies = {@Dependency(id = "limboapi", optional = true)}
@@ -106,7 +107,8 @@ public final class OrzMCLobby {
             return;
         }
         try {
-            this.limbo = limboFactory.createLimbo(WaitingRoom.build(limboFactory, config))
+            VirtualWorld world = WaitingRoom.build(limboFactory, config);
+            this.limbo = limboFactory.createLimbo(world)
                     .setName("OrzMC Waiting Room")
                     .setGameMode(GameMode.ADVENTURE)
                     // 客户端在等待屋里几乎不发包，读超时按“最长等待时间”给足，不能被 60s 踢掉
@@ -114,6 +116,8 @@ public final class OrzMCLobby {
                     .setViewDistance(4)
                     .setSimulationDistance(4);
             logger.info("Waiting hall built: {}", WaitingRoom.describe(config));
+            logger.info("Waiting hall lighting: {} chunk(s), {}", world.getChunks().size(),
+                    WaitingRoom.lightReport(world));
         } catch (Throwable t) {
             this.limbo = null;
             logger.error("Failed to build the waiting room, falling back to auto-return only.", t);
