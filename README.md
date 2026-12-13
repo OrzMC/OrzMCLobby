@@ -100,7 +100,22 @@ tools/deploy.sh          # 拷 jar → 面板 stop → 等 status==0 → open �
 
 - RCON 的**主机自动取** `velocity.toml` 里注册的地址（`MCSM-716c2f:25565` → 同主机的 `25575`），只需配密码。
 - 启动方向不能用 RCON（进程都没了），所以 `sleep: rcon` 常与 `wake: http/command` 搭配。
-- 密钥一律写 `${env:NAME}`：值只留在宿主机 `.env` / 容器环境，`config.json` 可以安全入库，日志里也会脱敏。
+
+**密钥怎么放**（两种占位，真实值都不进仓库；日志里 URL 一律显示 `apikey=***`）：
+
+| 占位 | 值来自 | 适合 |
+|---|---|---|
+| `${file:panel.key}` | 插件数据目录里的文件（相对路径；也可写绝对路径） | **推荐**：随实例目录迁移、不进 git、不会出现在 `docker inspect` 里 |
+| `${env:NAME}` | 容器环境变量（MCSManager 实例 `docker.env`） | 已经有集中式 env 管理的部署 |
+
+```bash
+# 推荐：一行密钥文件
+printf '%s' '<面板 apikey>' > plugins/orzmclobby/panel.key
+```
+```json
+"url": "http://orzmc-mcsmanager-web:23333/api/protected_instance/open?apikey=${file:panel.key}&daemonId=…&uuid=…"
+```
+占位没解析出来（文件不存在 / 变量没设）时，启动日志会有一条 WARN 指名道姓说缺哪个 `FILE`/`ENV`。
 
 **并发语义**（`concurrency`）：
 
