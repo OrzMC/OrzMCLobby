@@ -4,7 +4,7 @@ OrzMC 测试服的 **Velocity 落点插件**（`orzmclobby`）：目标服没起
 目标服一就绪就自动送进去。
 
 - 目标服在线 → 按 `velocity.toml` 的 `try = ["paper"]` 直进（本插件不介入）
-- 目标服离线 → 落到 LimboAPI 虚拟世界（内存生成 19×19 小屋，bossbar 提示「服务器启动中」）
+- 目标服离线 → 落到 LimboAPI 虚拟世界（内存生成的 33×33 大厅：玻璃带墙 + 4 根立柱 + 中央天窗，bossbar 提示「服务器启动中」）
 - 目标服就绪 → 2 秒内自动把玩家送过去（就绪用**协议层 status ping** 判定）
 - 可选**自动回送**：玩家先落到兜底服，目标服恢复后自动送回
 
@@ -61,7 +61,7 @@ tools/deploy.sh          # 拷 jar → 面板 stop → 等 status==0 → open �
 | `autoReturnMaxAttempts` | `3` | 自动回送最大尝试 |
 | `waitingRoomEnabled` | `true` | 虚拟等待屋开关（依赖 LimboAPI） |
 | `waitingRoomMaxWaitSeconds` | `900` | 最长等待；同时决定 LimboAPI 读超时 |
-| `roomRadius` / `roomBaseY` / `roomWallHeight` | `8` / `64` / `4` | 小屋尺寸 |
+| `roomRadius` / `roomBaseY` / `roomWallHeight` | `16` / `64` / `7` | 大厅尺寸：`roomRadius=16` → 内部 33×33、外形 35×35×9 |
 | `floorBlock` / `wallBlock` / `accentBlock` / `glassBlock` / `lightBlock` | `stone_bricks` / `stone_bricks` / `oak_planks` / `glass` / `sea_lantern` | 材质 |
 | `debug` | `false` | 每轮打印玩家所在服务器 |
 

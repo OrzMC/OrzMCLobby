@@ -47,12 +47,16 @@ public final class Config {
     public String accentBlock = "minecraft:oak_planks";
     public String glassBlock = "minecraft:glass";
     public String lightBlock = "minecraft:sea_lantern";
-    /** Room interior half-size in blocks (17 => 17x17 interior). */
-    public int roomRadius = 8;
-    /** Floor height (Y of the first walkable layer). */
+    /**
+     * 大厅半径（格）。墙体在 ±(r+1)，所以 r=16 得到 33×33 的内部空间、35×35 外形。
+     *
+     * <p>默认做成大厅而不是小房间：开门等待时可能同时进来很多人，房间太小会显得拥挤。
+     */
+    public int roomRadius = 16;
+    /** 地面高度（第一层可站立方块的 Y）。 */
     public int roomBaseY = 64;
-    /** Wall height above the floor. */
-    public int roomWallHeight = 4;
+    /** 墙高（格）。底部 2 格实心、中间玻璃带、顶上一圈压顶。 */
+    public int roomWallHeight = 7;
 
     public static Config load(Path dataDirectory, org.slf4j.Logger logger) {
         Path file = dataDirectory.resolve("config.json");
