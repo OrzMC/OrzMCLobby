@@ -183,14 +183,21 @@ public final class WaitingRoom {
         // "lastUpdate 有更新"的 section —— 所以灌满之后必须再逐 section 碰一下（set 同值也算更新）。
         world.fillSkyLight(15);
         world.fillBlockLight(15);
+        // 逐个 section 刷新 lastUpdate（快照只带"有更新"的 section）。
+        // LimboAPI 的 light[] 是 **1 基**（y<0 → 索引 0；y>=0 → (y>>4)+1），世界高 18 段，
+        // 所以只能碰 (y>>4)+1 <= 17 的 Y（y <= 271）；越界会 ArrayIndexOutOfBounds —— 1.1.6 就是这么炸的。
+        // 这里对每个候选 Y 单独 try/catch：换 LimboAPI 版本后世界高度变了也不会再把等待屋搞挂。
         int touched = 0;
         for (VirtualChunk chunk : world.getChunks()) {
-            // 用一段覆盖所有可能的世界高度的 Y 序列去"碰"：LimboAPI 内部按 (y - minY) >> 4 找 section，
-            // 多碰几次无副作用（同样的 15 写回同一格），但能保证每个 section 都被标记为已更新。
-            for (int y = -128; y <= 512; y += 16) {
-                chunk.setSkyLight(0, y, 0, (byte) 15);
-                chunk.setBlockLight(0, y, 0, (byte) 15);
-                touched++;
+            for (int step = -1; step < 32; step++) {
+                int y = step * 16;
+                try {
+                    chunk.setSkyLight(0, y, 0, (byte) 15);
+                    chunk.setBlockLight(0, y, 0, (byte) 15);
+                    touched++;
+                } catch (RuntimeException ignored) {
+                    // 超出该世界的 section 范围：跳过（不影响等待屋，原来那种"一处越界整屋崩"才是 bug）
+                }
             }
         }
         LAST_LIGHT_TOUCHES = touched;
