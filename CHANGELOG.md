@@ -9,6 +9,23 @@
 
 ## [Unreleased]
 
+## [1.1.7] - 2026-12-13
+
+### 修复
+
+- **1.1.6 越界把等待屋整个搞挂**（部署后约 1 分钟窗口里 `waitingRoom=false`）。1.1.6 用
+  `y = -128..512` 步进去"碰"每个 light section，但 LimboAPI 的 `light[]` 是 **1 基**
+  （`y<0 → 索引 0`；`y>=0 → (y>>4)+1`），世界只有 18 段，`y > 271` 直接
+  `ArrayIndexOutOfBounds` → `Failed to build the waiting room, falling back to auto-return only`。
+  改为**每个候选 Y 单独 try/catch**（越界跳过），不再让"一处越界整屋崩"。
+- 保留 1.1.6 的有效部分：`fillSkyLight(15)` + `fillBlockLight(15)` 把每个 chunk **所有 section**
+  的数组灌满，再逐 section 刷新 `lastUpdate`（快照只带"有更新"的 section）。
+  自检：`touched 648`（36 chunk × 18 段）、`18/18 sections`、`max sky/block=15`。
+
+### 升级须知
+
+- 换 jar 即可，配置无需改动。
+
 ## [1.1.6] - 2026-12-13
 
 ### 修复（尝试）
