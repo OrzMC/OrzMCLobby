@@ -38,7 +38,7 @@ import org.slf4j.Logger;
 @Plugin(
         id = "orzmclobby",
         name = "OrzMC Lobby",
-        version = "1.0.0",
+        version = "1.0.1",
         description = "Virtual waiting room + auto-return for the OrzMC network.",
         authors = {"OrzMC"},
         dependencies = {@Dependency(id = "limboapi", optional = true)}
@@ -111,7 +111,7 @@ public final class OrzMCLobby {
                     .setReadTimeout((int) Math.min(3_600_000L, Math.max(60L, config.waitingRoomMaxWaitSeconds) * 1000L))
                     .setViewDistance(4)
                     .setSimulationDistance(4);
-            logger.info("Waiting room built ({}x{} interior).", config.roomRadius * 2 + 3, config.roomRadius * 2 + 3);
+            logger.info("Waiting hall built: {}", WaitingRoom.describe(config));
         } catch (Throwable t) {
             this.limbo = null;
             logger.error("Failed to build the waiting room, falling back to auto-return only.", t);
