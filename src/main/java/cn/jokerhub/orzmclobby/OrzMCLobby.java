@@ -53,7 +53,7 @@ import org.slf4j.Logger;
 @Plugin(
         id = "orzmclobby",
         name = "OrzMC Lobby",
-        version = "1.4.2",
+        version = "1.5.0",
         description = "Virtual waiting room + on-demand server lifecycle for the OrzMC network.",
         authors = {"OrzMC"},
         dependencies = {@Dependency(id = "limboapi", optional = true)}
@@ -74,10 +74,6 @@ public final class OrzMCLobby {
     private final List<TargetRuntime> targetList = new ArrayList<>();
     private TargetRuntime defaultTarget;
 
-    private final Set<UUID> gaveUp = ConcurrentHashMap.newKeySet();
-    private final Map<UUID, Integer> attempts = new ConcurrentHashMap<>();
-    private final Map<UUID, String> connectedTo = new ConcurrentHashMap<>();
-    private ScheduledTask autoReturnTask;
 
     @Inject
     public OrzMCLobby(ProxyServer proxy, Logger logger, @DataDirectory Path dataDirectory) {
@@ -112,13 +108,8 @@ public final class OrzMCLobby {
         initTargets();
         registerCommands();
 
-        boolean hasFallback = config.fallbackServer != null && !config.fallbackServer.isBlank();
-        logger.info("OrzMC Lobby enabled: targets=[{}], fallback={}, autoReturn={}, waitingRoom={}",
-                String.join(", ", targets.keySet()), hasFallback ? config.fallbackServer : "none",
-                config.autoReturnEnabled && hasFallback, limbo != null);
-        if (config.autoReturnEnabled && hasFallback) {
-            startAutoReturn();
-        }
+        logger.info("OrzMC Lobby enabled: targets=[{}], waitingRoom={}",
+                String.join(", ", targets.keySet()), limbo != null);
     }
 
     private void initWaitingRoom() {
@@ -350,10 +341,6 @@ public final class OrzMCLobby {
 
     @Subscribe
     public void onProxyShutdown(ProxyShutdownEvent event) {
-        if (autoReturnTask != null) {
-            autoReturnTask.cancel();
-            autoReturnTask = null;
-        }
         if (watchdog != null) {
             watchdog.stop();
             watchdog = null;
@@ -497,27 +484,13 @@ public final class OrzMCLobby {
                     .append(Component.text(name + " 还在启动，正在重试…\n").color(NamedTextColor.YELLOW))
                     .build()));
         } else {
-            // 被当前后端踢掉：Velocity 无法保住连接（Notify 在这里等于 disconnect）。
-            // 如果配了常驻 fallback 服（例如 NanoLimbo），就**重定向**过去，玩家不掉线；
-            // 否则显式断开并给出可照着做的提示，重连会走等待屋路径。
-            RegisteredServer fallback = config != null && config.fallbackServer != null
-                    && !config.fallbackServer.isBlank()
-                    ? proxy.getServer(config.fallbackServer).orElse(null)
-                    : null;
-            if (fallback != null && !fallback.getServerInfo().getName()
-                    .equalsIgnoreCase(event.getServer().getServerInfo().getName())) {
-                event.setResult(KickedFromServerEvent.RedirectPlayer.create(fallback, Component.text()
-                        .append(Component.text(name + " 掉线了，正在自动重启。\n").color(NamedTextColor.YELLOW))
-                        .append(Component.text("先送你到 " + config.fallbackServer + "，服务器起来后自动回去。")
-                                .color(NamedTextColor.GRAY))
-                        .build()));
-            } else {
-                event.setResult(KickedFromServerEvent.DisconnectPlayer.create(Component.text()
-                        .append(Component.text(name + " 掉线了，正在自动重启。\n").color(NamedTextColor.YELLOW))
-                        .append(Component.text("请重新连接：你会先进入等待厅，服务器起来后自动送你进去。")
-                                .color(NamedTextColor.GRAY))
-                        .build()));
-            }
+            // 被当前后端踢掉：Velocity 无法保住连接（Notify 在这里等于 disconnect），
+            // 显式断开并给出可照着做的提示；重连会走等待屋路径。
+            event.setResult(KickedFromServerEvent.DisconnectPlayer.create(Component.text()
+                    .append(Component.text(name + " 掉线了，正在自动重启。\n").color(NamedTextColor.YELLOW))
+                    .append(Component.text("请重新连接：你会先进入等待厅，服务器起来后自动送你进去。")
+                            .color(NamedTextColor.GRAY))
+                    .build()));
         }
         if (config != null && config.debug) {
             logger.info("[debug] {} kicked from {} (duringConnect={}), wake requested",
@@ -527,99 +500,16 @@ public final class OrzMCLobby {
 
     @Subscribe
     public void onServerConnected(ServerConnectedEvent event) {
-        UUID id = event.getPlayer().getUniqueId();
-        String name = event.getServer().getServerInfo().getName();
-        connectedTo.put(id, name);
-        // 成功落到目标服：清空计数/放弃标记，避免后续轮询重复发起连接
-        TargetRuntime rt = runtime(name);
+        // 玩家成功落到某个后端：如果它是生命周期目标，把切服队列里对应的条目清掉
+        // （交接成功的正路是 TargetRuntime 的 connect 回调，这里只是兜底去重）。
+        TargetRuntime rt = runtime(event.getServer().getServerInfo().getName());
         if (rt != null) {
-            attempts.remove(id);
-            gaveUp.remove(id);
-        }
-        if (config.targetServer != null && config.targetServer.equalsIgnoreCase(name)) {
-            attempts.remove(id);
-            gaveUp.remove(id);
-        }
-    }
-
-    /** One tiny loop for the whole proxy instead of a task per player. */
-    private void startAutoReturn() {
-        long poll = Math.max(500L, config.autoReturnPollMs);
-        this.autoReturnTask = proxy.getScheduler()
-                .buildTask(this, this::pollAutoReturn)
-                .repeat(poll, TimeUnit.MILLISECONDS)
-                .schedule();
-        logger.info("Auto-return armed: players on {} move to {} once it answers.",
-                config.fallbackServer, config.targetServer);
-    }
-
-    private void pollAutoReturn() {
-        if (config.fallbackServer == null || config.fallbackServer.isBlank()) {
-            return;
-        }
-        try {
-            RegisteredServer target = proxy.getServer(config.targetServer).orElse(null);
-            if (target == null) {
-                return;
-            }
-            Boolean online = null;
-            int seen = 0;
-            for (Player player : proxy.getAllPlayers()) {
-                UUID id = player.getUniqueId();
-                String current = player.getCurrentServer()
-                        .map(connection -> connection.getServerInfo().getName())
-                        .orElseGet(() -> connectedTo.getOrDefault(id, ""));
-                seen++;
-                if (config.debug) {
-                    logger.info("[debug] auto-return sees {} on '{}'", player.getUsername(), current);
-                }
-                if (!current.equals(config.fallbackServer)) {
-                    attempts.remove(id);
-                    gaveUp.remove(id);
-                    continue;
-                }
-                if (gaveUp.contains(id)) {
-                    continue;
-                }
-                if (online == null) {
-                    online = isServerOnline(target);
-                }
-                if (!online) {
-                    // 玩家已经在 fallback 上等：这就是「有人要进」，把唤醒请求交给运行态
-                    // （它负责去重、退避、限速交接）。没有配生命周期时保持旧行为。
-                    TargetRuntime rt = runtime(config.targetServer);
-                    if (rt != null && rt.wakeEnabled()) {
-                        rt.requestSwitch(player);
-                    }
-                    return;
-                }
-                int max = Math.max(1, config.autoReturnMaxAttempts);
-                int tries = attempts.merge(id, 1, Integer::sum);
-                if (tries > max) {
-                    gaveUp.add(id);
-                    logger.info("Giving up auto-return for {} after {} attempts.", player.getUsername(), max);
-                    continue;
-                }
-                logger.info("{} is back online, moving {} out of {} (attempt {}).",
-                        config.targetServer, player.getUsername(), config.fallbackServer, tries);
-                player.sendActionBar(Component.text("服务器已就绪，正在进入…").color(NamedTextColor.GREEN));
-                notifyHandoverSound(player);
-                player.createConnectionRequest(target).connect();
-            }
-            if (config.debug) {
-                logger.info("[debug] auto-return poll done, {} player(s) seen", seen);
-            }
-        } catch (Throwable t) {
-            logger.warn("auto-return poll failed: {}", t.toString());
+            rt.completePending(event.getPlayer().getUniqueId());
         }
     }
 
     @Subscribe
     public void onDisconnect(DisconnectEvent event) {
-        UUID id = event.getPlayer().getUniqueId();
-        connectedTo.remove(id);
-        attempts.remove(id);
-        gaveUp.remove(id);
         for (TargetRuntime rt : targetList) {
             rt.removePlayer(event.getPlayer());
         }

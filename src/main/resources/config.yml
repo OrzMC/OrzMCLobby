@@ -10,15 +10,7 @@ enabled: true
 # 登录时先按这个服判定“在不在线”（也就是 velocity.toml 里 try 的第一个服）
 targetServer: paper
 
-# 兜底服：玩家先落到这里，目标服恢复后自动回送。留空 = 不启用
-fallbackServer: ""
-
-# 上面那套兜底回送的开关与轮询
-autoReturnEnabled: true
-autoReturnPollMs: 2000
-autoReturnMaxAttempts: 3
-
-# 虚拟等待屋（依赖 LimboAPI 插件）
+# 虚拟等待屋（依赖 LimboAPI 插件）：这是唯一的"兜底"，没有常驻大厅服
 waitingRoomEnabled: true
 # 最长等待；同时决定 LimboAPI 的读超时（别低于目标服启动时间）
 waitingRoomMaxWaitSeconds: 900
@@ -82,6 +74,7 @@ targets: []
 concurrency:
   handoverPerSecond: 2         # 多人同时就绪时按这个速度送进去
   maxPendingPerTarget: 60      # 单个目标最多排队的切服玩家
+  switchMaxAttempts: 3         # 同一玩家切服失败的最多重试次数
   wakeBackoffSeconds: [20, 40, 80]   # 唤醒失败的重试间隔；数组长度 = 最多尝试次数
   wakeGraceSeconds: 30         # 最后一次尝试后等多久判定“起不来”
   sleepCooldownSeconds: 60     # 两次休眠的最小间隔

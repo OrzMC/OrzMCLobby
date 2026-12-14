@@ -120,10 +120,10 @@ panelKey: "你的面板 API Key"
 | `targets[].idle.crashWake` | `true` | 后端崩溃时是否自动唤醒 |
 | `targets[].wake` / `.sleep` | `mode: none` | 动作定义，见下 |
 | `waitingRoomMaxWaitSeconds` | `900` | 等待屋最长等待；同时决定 LimboAPI 的读超时 |
-| `waitingRoomEnabled` | `true` | 关掉就只剩自动启停 / 自动回送 |
-| `fallbackServer` | `""` | 非空时启用「先落兜底服，目标服恢复后自动回送」；同时把后端掉线从"断开"改成"重定向到它"（需该后端已注册） |
+| `waitingRoomEnabled` | `true` | 关掉就只剩按需启停（不再兜人） |
 | `handoverNoticeMs` | `1500` | 就绪 → 真正送入之间的提示时长（`0` = 立刻送） |
 | `concurrency.handoverPerSecond` | `2` | 多人同时就绪时的送入速度（防止压垮刚起来的后端） |
+| `concurrency.switchMaxAttempts` | `3` | 同一玩家切服失败后的最多重试次数 |
 
 ### 动作（`wake` / `sleep` 各自独立选）
 
@@ -168,6 +168,7 @@ folia: SLEEPING players=0 waiting=0 pending=0 wake=http sleep=http
 | 玩家登录，目标服没起 | 进等待屋 + 触发 `wake`；就绪后按 `handoverPerSecond` 逐个送入 |
 | 玩家在 A 服执行 `/server B`，B 没起 | **拦下这次切换**，玩家留在 A 继续玩，后台唤醒 B，就绪后自动送过去 |
 | 有玩家的后端掉线/崩溃 | 玩家会被**断开**（代理保不住连接，见「已知限制」），提示语写明"正在重启，请重连"；插件同时**立刻请求唤醒**，重连时通常已在启动甚至已就绪 |
+| 想省资源又不想玩家掉线 | 本插件不提供常驻大厅：等待屋（内存世界）已经是最省的做法，掉线只差一次"重新连接" |
 | 切服途中目标服挂了 | 保留连接 + 提示"还在启动，正在重试"（这种情况 Velocity 允许保留） |
 | 多人同时进 | 只下发**一次**唤醒；ping 每目标一份（不是每人一份） |
 | 目标服空载 | `emptyMinutes` 后执行 `sleep`；队列里有人时永不休眠 |
@@ -205,9 +206,8 @@ folia: SLEEPING players=0 waiting=0 pending=0 wake=http sleep=http
 - **后端掉线时无法把已在线玩家"挪进"等待屋**：Velocity 的 `KickedFromServerEvent` 在
   "被当前后端踢掉"时，`Notify` 结果等同于 `disconnect`（只有切服途中的 kick 才保留连接）。
   后端没了，代理只能断开或转到另一个已注册后端。所以本插件的行为是：**立刻重启 + 断开并提示重连**，
-  重连即进等待屋。**想彻底不掉线**需要一个常驻的轻量后端（例如 NanoLimbo）＋ `fallbackServer`：
-  配好之后掉线玩家会被**重定向**过去而不是断开，插件再把人自动送回 —— 完整配方见
-  [`docs/examples.md`](docs/examples.md#7-零掉线常驻-limbo-后端--fallbackserver)。
+  重连即进等待屋。**不引入常驻大厅服**：等待屋本身就是内存世界（几乎零资源），
+  是唯一的兜底；掉线只是需要玩家点一次"重新连接"。
 
 ---
 

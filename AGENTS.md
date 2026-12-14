@@ -10,7 +10,7 @@ OrzMC 测试服的 **Velocity 代理插件**：目标服离线时把玩家放进
 
 ```
 src/main/java/cn/jokerhub/orzmclobby/
-  OrzMCLobby.java      主类：事件订阅（登录/切服/掉线/连接）、自动回送、目标装配
+  OrzMCLobby.java      主类：事件订阅（登录/切服/掉线/连接）、目标装配、reload
   Config.java          config.yml：等待屋 + targets[]（启停策略）+ concurrency（旧 json 自动迁移）
   YamlFile.java        YAML 读写（SnakeYAML 已 shade 进 jar）+ 模板拷贝
   Secrets.java         唯一凭据来源 plugins/orzmclobby/secrets.yml（可 reload、权限体检）
@@ -59,8 +59,8 @@ python3 tools/probe.py ProbeBot 127.0.0.1 25565 15   # 无头探针
 2. **LimboAPI 读超时必须 ≥ 等待屋最长等待**：
    `setReadTimeout((int) Math.min(3_600_000L, Math.max(60L, waitingRoomMaxWaitSeconds) * 1000L))`。
    写死 60 秒时，纸服启动 76 秒 → 屋里干等的玩家被**静默踢掉**。
-3. **`ServerConnectedEvent` 落到目标服时要清 `attempts / held / gaveUp`**，否则下一次 connect
-   会把刚进去的玩家又挤出来。
+3. **`ServerConnectedEvent` 落到目标服时要清掉切服队列里的残留**（`TargetRuntime.completePending`），
+   否则下一次轮询会把刚进去的玩家又挤出来。
 4. **周期任务整体包 `try/catch (Throwable)`**：repeating task 抛一次就静默停止，之后所有轮询消失，
    表现与「未启用」完全一致，极难排查。
 5. **就绪轮询只能有一份**：早期 `WaitingSession` 每个玩家各起一个 2 秒 ping，N 个玩家同时进 =

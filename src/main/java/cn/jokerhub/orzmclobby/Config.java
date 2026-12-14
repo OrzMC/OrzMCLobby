@@ -40,18 +40,8 @@ public final class Config {
      */
     public String targetServer = "paper";
 
-    /** 玩家落到的兜底服（Velocity {@code try} 的次选）；空 = 关闭。 */
-    public String fallbackServer = "";
-
-    /** Move players that are stuck on the fallback server back to the target once it is up. */
-    public boolean autoReturnEnabled = true;
-    /** How often (ms) the fallback-server watcher checks the target. */
-    public long autoReturnPollMs = 2000L;
     /** Verbose logging of the polling loop. */
     public boolean debug = false;
-
-    /** Give up after this many hand-over attempts per session (prevents whitelist bounce loops). */
-    public int autoReturnMaxAttempts = 3;
 
     /** Hold players in a LimboAPI virtual world while the target is offline (needs the limboapi plugin). */
     public boolean waitingRoomEnabled = true;
@@ -168,6 +158,8 @@ public final class Config {
         public int handoverPerSecond = 2;
         /** 单个目标最多同时排队的切服玩家。 */
         public int maxPendingPerTarget = 60;
+        /** 同一个玩家切服失败后最多重试几次（超过就放弃并提示）。 */
+        public int switchMaxAttempts = 3;
         /** 唤醒失败后的重试间隔（秒）；数组长度即最多尝试次数。 */
         public List<Long> wakeBackoffSeconds = new ArrayList<>(List.of(20L, 40L, 80L));
         /** 唤醒请求超时后，先观察多久（秒）再判定失败，避免重复启动。 */
@@ -251,7 +243,7 @@ public final class Config {
     private static Map<String, Object> toMap(Config cfg) {
         Map<String, Object> map = GSON.fromJson(GSON.toJson(cfg), Map.class);
         // Gson 反序列化成弱类型 Map 时所有数字都是 Double；写 YAML 前把整数值还原成整数，
-        // 否则迁移出来的文件是 `autoReturnPollMs: 2000.0` 这种别扭写法。
+        // 否则迁移出来的文件是 `waitingRoomMaxWaitSeconds: 900.0` 这种别扭写法。
         return (Map<String, Object>) normalizeNumbers(map);
     }
 
@@ -275,6 +267,13 @@ public final class Config {
         return value;
     }
 
+    /** 1.5.0 删除的配置项：给出"已移除"的明确提示，而不是笼统的"未知键"。 */
+    private static final Map<String, String> REMOVED_KEYS = Map.of(
+            "fallbackServer", "常驻大厅/自动回送已移除：等待屋是唯一的兜底（1.5.0）",
+            "autoReturnEnabled", "常驻大厅/自动回送已移除：等待屋是唯一的兜底（1.5.0）",
+            "autoReturnPollMs", "常驻大厅/自动回送已移除：等待屋是唯一的兜底（1.5.0）",
+            "autoReturnMaxAttempts", "常驻大厅/自动回送已移除：等待屋是唯一的兜底（1.5.0）");
+
     /** 拼错的键不会生效也不会报错——这里把不认识的键名指出来。 */
     private static void warnUnknownKeys(Map<String, Object> map, org.slf4j.Logger logger) {
         if (logger == null) {
@@ -282,7 +281,13 @@ public final class Config {
         }
         Set<String> known = fieldNames(Config.class);
         for (String key : map.keySet()) {
-            if (!known.contains(key)) {
+            if (known.contains(key)) {
+                continue;
+            }
+            String removed = REMOVED_KEYS.get(key);
+            if (removed != null) {
+                logger.warn("config.yml 的 '{}' 已移除：{}", key, removed);
+            } else {
                 logger.warn("config.yml 里有未知键 '{}'（拼写错误？）", key);
             }
         }
@@ -319,6 +324,7 @@ public final class Config {
         Concurrency c = cfg.concurrency;
         c.handoverPerSecond = Math.max(1, c.handoverPerSecond);
         c.maxPendingPerTarget = Math.max(1, c.maxPendingPerTarget);
+        c.switchMaxAttempts = Math.max(1, c.switchMaxAttempts);
         c.wakeGraceSeconds = Math.max(0, c.wakeGraceSeconds);
         c.sleepCooldownSeconds = Math.max(0, c.sleepCooldownSeconds);
         c.crashWakeWindowSeconds = Math.max(0, c.crashWakeWindowSeconds);
