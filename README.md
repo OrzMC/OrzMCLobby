@@ -101,21 +101,35 @@ tools/deploy.sh          # 拷 jar → 面板 stop → 等 status==0 → open �
 - RCON 的**主机自动取** `velocity.toml` 里注册的地址（`MCSM-716c2f:25565` → 同主机的 `25575`），只需配密码。
 - 启动方向不能用 RCON（进程都没了），所以 `sleep: rcon` 常与 `wake: http/command` 搭配。
 
-**密钥怎么放**（两种占位，真实值都不进仓库；日志里 URL 一律显示 `apikey=***`）：
-
-| 占位 | 值来自 | 适合 |
-|---|---|---|
-| `${file:panel.key}` | 插件数据目录里的文件（相对路径；也可写绝对路径） | **推荐**：随实例目录迁移、不进 git、不会出现在 `docker inspect` 里 |
-| `${env:NAME}` | 容器环境变量（MCSManager 实例 `docker.env`） | 已经有集中式 env 管理的部署 |
+**凭据：只有一个来源 —— `secrets.json`**（1.3.0 起不再支持 `${env:…}` / `${file:…}`）
 
 ```bash
-# 推荐：一行密钥文件
-printf '%s' '<面板 apikey>' > plugins/orzmclobby/panel.key
+chmod 600 plugins/orzmclobby/secrets.json
 ```
 ```json
-"url": "http://orzmc-mcsmanager-web:23333/api/protected_instance/open?apikey=${file:panel.key}&daemonId=…&uuid=…"
+{ "paperPanelKey": "…", "foliaPanelKey": "…", "webhookToken": "…" }
 ```
-占位没解析出来（文件不存在 / 变量没设）时，启动日志会有一条 WARN 指名道姓说缺哪个 `FILE`/`ENV`。
+```json
+"wake": { "mode": "http", "method": "POST", "timeoutMs": 20000,
+          "headers": { "X-Api-Key": "${secret:paperPanelKey}" },
+          "url": "http://orzmc-mcsmanager-web:23333/api/protected_instance/open?daemonId=…&uuid=…" }
+```
+
+- **凭据优先放头部**（`X-Api-Key` / `Authorization`），URL 就可以安全地贴出来；查询串里的
+  `apikey=…` 也会被日志脱敏，但贴 issue 的人是脱敏不了的。
+- 引用了不存在的密钥时，**该方向直接禁用**并打 ERROR（不会带着空串去认证 —— 那样只会得到"面板 403"）。
+- `/orzmclobby reload` 会重读 `secrets.json`，**换密钥不用重启代理**。
+- 文件对 group/other 可读时启动会 WARN（POSIX）；容器部署可以把机密文件直接挂成 `secrets.json`。
+- 明文嗅探：URL/argv 里直接写 `apikey=…` 会 WARN，提示改用 `${secret:…}`。
+
+**`http` 出口支持的字段**
+
+| 字段 | 说明 |
+|---|---|
+| `method` / `url` | 方法与地址，均支持 `${secret:…}` |
+| `headers` | 自定义请求头（值支持 `${secret:…}`） |
+| `body` | 请求体（UTF-8，非空才发送） |
+| `timeoutMs` | 整个请求的超时；面板 `open` 会阻塞到容器创建完成，建议 ≥ 20000 |
 
 **并发语义**（`concurrency`）：
 
@@ -138,6 +152,15 @@ printf '%s' '<面板 apikey>' > plugins/orzmclobby/panel.key
 - **崩溃兜底**：有玩家的后端掉线时，把玩家兜进等待屋并请求唤醒；熔断窗口内不会无限重启。
 - 若用的是 MCSManager 实例：**休眠必须让它自己 `stop`**（RCON）或走面板 API，
   不要用 `docker stop` 去动面板管理的容器（会状态漂移，见父仓库 ADR-040）。
+
+## 命令
+
+| 命令 | 权限 | 说明 |
+|---|---|---|
+| `/orzmclobby status`（别名 `/oml status`） | `orzmclobby.admin`（控制台始终可用） | 每个目标一行：状态机阶段 / 在线人数 / 等待与切服队列 / 出口 |
+| `/orzmclobby reload` | 同上 | 重读 `config.json` + `secrets.json`；等待中的玩家会迁移到新运行态 |
+
+> 等待室的几何配置（`roomRadius` / 方块等）改动仍需重启代理才生效。
 
 ## 配置
 

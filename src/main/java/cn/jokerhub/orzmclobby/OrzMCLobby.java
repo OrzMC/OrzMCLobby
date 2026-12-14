@@ -53,7 +53,7 @@ import org.slf4j.Logger;
 @Plugin(
         id = "orzmclobby",
         name = "OrzMC Lobby",
-        version = "1.2.1",
+        version = "1.3.0",
         description = "Virtual waiting room + on-demand server lifecycle for the OrzMC network.",
         authors = {"OrzMC"},
         dependencies = {@Dependency(id = "limboapi", optional = true)}
@@ -65,8 +65,10 @@ public final class OrzMCLobby {
     private final Path dataDirectory;
 
     private Config config;
+    private Secrets secrets = null;
     private Limbo limbo;
     private LifecycleWatchdog watchdog;
+    private boolean commandsRegistered;
 
     private final Map<String, TargetRuntime> targets = new LinkedHashMap<>();
     private final List<TargetRuntime> targetList = new ArrayList<>();
@@ -99,6 +101,7 @@ public final class OrzMCLobby {
     @Subscribe
     public void onProxyInitialize(ProxyInitializeEvent event) {
         this.config = Config.load(dataDirectory, logger);
+        this.secrets = Secrets.load(dataDirectory, logger);
         if (!config.enabled) {
             logger.info("OrzMC Lobby is disabled in config.json.");
             return;
@@ -107,6 +110,7 @@ public final class OrzMCLobby {
             initWaitingRoom();
         }
         initTargets();
+        registerCommands();
 
         boolean hasFallback = config.fallbackServer != null && !config.fallbackServer.isBlank();
         logger.info("OrzMC Lobby enabled: targets=[{}], fallback={}, autoReturn={}, waitingRoom={}",
@@ -189,21 +193,36 @@ public final class OrzMCLobby {
         }
         switch (spec.mode) {
             case "http" -> {
-                warnMissing(server, kind, spec.url);
-                return new HttpAction(spec.method, Env.expand(spec.url, dataDirectory), spec.timeoutMs);
+                List<String> raws = new ArrayList<>();
+                raws.add(spec.url);
+                raws.addAll(spec.headers.values());
+                raws.add(spec.body);
+                if (!secretsReady(server, kind, raws)) {
+                    return NoneAction.INSTANCE;
+                }
+                sniffPlaintext(server, kind, spec.url);
+                java.util.Map<String, String> headers = new java.util.LinkedHashMap<>();
+                spec.headers.forEach((k, v) -> headers.put(k, Env.expand(v, secrets)));
+                return new HttpAction(spec.method, Env.expand(spec.url, secrets),
+                        headers, Env.expand(spec.body, secrets), spec.timeoutMs);
             }
             case "command" -> {
+                if (!secretsReady(server, kind, spec.argv)) {
+                    return NoneAction.INSTANCE;
+                }
                 List<String> argv = new ArrayList<>();
                 for (String part : spec.argv) {
-                    warnMissing(server, kind, part);
-                    argv.add(Env.expand(part, dataDirectory));
+                    sniffPlaintext(server, kind, part);
+                    argv.add(Env.expand(part, secrets));
                 }
                 return new CommandAction(argv, spec.timeoutMs);
             }
             case "rcon" -> {
+                if (!secretsReady(server, kind, List.of(spec.password))) {
+                    return NoneAction.INSTANCE;
+                }
                 String host = registered.getServerInfo().getAddress().getHostString();
-                warnMissing(server, kind, spec.password);
-                String password = Env.expand(spec.password, dataDirectory);
+                String password = Env.expand(spec.password, secrets);
                 return new RconAction(host, spec.port, password, spec.command, spec.timeoutMs);
             }
             default -> {
@@ -212,13 +231,120 @@ public final class OrzMCLobby {
         }
     }
 
-    /** 占位没解析出来（环境变量没设 / 密钥文件不存在）时给一条可执行的告警。 */
-    private void warnMissing(String server, String kind, String raw) {
-        List<String> missing = Env.findMissing(raw, dataDirectory);
-        if (!missing.isEmpty()) {
-            logger.warn("{}.{}: 占位未解析 → {}。URL/凭据会带空值，认证大概率失败；"
-                            + "密钥文件放在 plugins/orzmclobby/ 下并用 ${file:文件名} 引用",
-                    server, kind, String.join(", ", missing));
+    /**
+     * 凭据齐不齐。缺了就<b>禁用该方向</b>（fail-closed），而不是带着空串去认证 ——
+     * 否则表现是"面板 403"，用户根本看不出是配置问题。
+     */
+    private boolean secretsReady(String server, String kind, List<String> raws) {
+        List<String> missing = new ArrayList<>();
+        for (String raw : raws) {
+            for (String name : Env.findMissing(raw, secrets)) {
+                if (!missing.contains(name)) {
+                    missing.add(name);
+                }
+            }
+        }
+        if (missing.isEmpty()) {
+            return true;
+        }
+        logger.error("[{}.{}] 缺少密钥 {}：请写入 {}（键名就是占位里的名字），该方向已禁用",
+                server, kind, String.join(", ", missing), secrets.file());
+        return false;
+    }
+
+    /** 明文密钥嗅探：URL/argv 里直接写了 key 就提醒（配置文件常被贴进 issue）。 */
+    private void sniffPlaintext(String server, String kind, String raw) {
+        if (Env.looksLikePlaintextSecret(raw)) {
+            logger.warn("[{}.{}] 检测到疑似明文密钥（{}）。建议改成 ${{secret:名字}} 并从 {} 取值："
+                            + "配置文件一旦被贴出来就会泄露",
+                    server, kind, Env.redact(raw), secrets.file());
+        }
+    }
+
+    // ---------------------------------------------------------------- 命令（status / reload）
+
+    private void registerCommands() {
+        if (commandsRegistered) {
+            return;
+        }
+        try {
+            var meta = proxy.getCommandManager().metaBuilder("orzmclobby")
+                    .aliases("oml")
+                    .plugin(this)
+                    .build();
+            proxy.getCommandManager().register(meta, new LobbyCommand(this));
+            commandsRegistered = true;
+            logger.info("/orzmclobby status|reload 已注册（权限 orzmclobby.admin）");
+        } catch (Throwable t) {
+            logger.warn("注册 /orzmclobby 命令失败（不影响启停功能）：{}", t.toString());
+        }
+    }
+
+    /** 每个目标一行：状态机阶段、在线人数、等待/切服队列、出口描述。 */
+    public net.kyori.adventure.text.Component statusReport() {
+        var line = net.kyori.adventure.text.Component.text()
+                .append(net.kyori.adventure.text.Component.text("OrzMC Lobby ")
+                        .color(net.kyori.adventure.text.format.NamedTextColor.WHITE))
+                .append(net.kyori.adventure.text.Component.text("secrets=" + secrets.size())
+                        .color(net.kyori.adventure.text.format.NamedTextColor.GRAY))
+                .append(net.kyori.adventure.text.Component.newline());
+        if (targetList.isEmpty()) {
+            return line.append(net.kyori.adventure.text.Component.text("（没有启用启停的目标）")
+                    .color(net.kyori.adventure.text.format.NamedTextColor.GRAY)).build();
+        }
+        for (TargetRuntime rt : targetList) {
+            line.append(net.kyori.adventure.text.Component.text(rt.config().server + ": ")
+                            .color(net.kyori.adventure.text.format.NamedTextColor.AQUA))
+                    .append(net.kyori.adventure.text.Component.text(rt.statusLine())
+                            .color(net.kyori.adventure.text.format.NamedTextColor.WHITE))
+                    .append(net.kyori.adventure.text.Component.newline());
+        }
+        return line.build();
+    }
+
+    /**
+     * 重新读取 config.json 与 secrets.json（等待室的几何改动仍需重启代理）。
+     *
+     * <p>正在等待的玩家会被「迁移」到新的目标运行态，不会因为 reload 掉进黑洞。
+     */
+    public String reload() {
+        try {
+            Config fresh = Config.load(dataDirectory, logger);
+            Secrets freshSecrets = Secrets.load(dataDirectory, logger);
+            List<TargetRuntime> old = new ArrayList<>(targetList);
+            if (watchdog != null) {
+                watchdog.stop();
+                watchdog = null;
+            }
+            this.secrets = freshSecrets;
+            this.config = fresh;
+            this.targets.clear();
+            this.initTargets();
+
+            int moved = 0;
+            int dropped = 0;
+            for (TargetRuntime prev : old) {
+                TargetRuntime next = runtime(prev.config().server);
+                for (WaitingSession session : prev.waitingSessions()) {
+                    if (next != null) {
+                        next.adopt(session);
+                        moved++;
+                    } else {
+                        session.timeout();
+                        dropped++;
+                    }
+                }
+            }
+            String result = "已重载：targets=[" + String.join(", ", targets.keySet())
+                    + "] secrets=" + freshSecrets.size();
+            if (moved > 0 || dropped > 0) {
+                result += "，迁移等待中玩家 " + moved + (dropped > 0 ? "（" + dropped + " 个目标已移除）" : "");
+            }
+            logger.info(result);
+            return result;
+        } catch (Throwable t) {
+            logger.error("reload 失败", t);
+            return "reload 失败：" + t;
         }
     }
 
