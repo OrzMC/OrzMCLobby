@@ -438,4 +438,19 @@ public final class TargetRuntime {
     public boolean isWaiting(UUID id) {
         return waitingIds.contains(id);
     }
+
+    /** reload 时把还在等待的会话迁移到新的运行态（队列交接由新看门狗继续驱动）。 */
+    public void adopt(WaitingSession session) {
+        addWaiting(session);
+    }
+
+    /** 一行状态（/orzmclobby status 用）。 */
+    public String statusLine() {
+        return machine.phase()
+                + " players=" + players
+                + " waiting=" + waiting.size()
+                + " pending=" + pending.size()
+                + " wake=" + wakeAction.mode()
+                + " sleep=" + sleepAction.mode();
+    }
 }

@@ -5,12 +5,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Map;
 
 /**
  * 通用 HTTP 出口：面板（MCSManager 的 {@code protected_instance/open|stop}）、自建 webhook、
- * systemd 网关……都只是「方法 + URL」。
+ * systemd 网关……都只是「方法 + URL + 头 + 可选 body」。
  *
- * <p>刻意不带任何面板专属参数：URL 里需要什么就写什么（{@code ?apikey=${env:...}&uuid=...}）。
+ * <p>凭据放头部优先（{@code X-Api-Key} / {@code Authorization}），因为 URL 更容易被贴进 issue；
+ * 也因此 {@link #describe()} 对头值一律打码。
  */
 public final class HttpAction implements LifecycleAction {
 
@@ -24,11 +26,15 @@ public final class HttpAction implements LifecycleAction {
 
     private final String verb;
     private final String url;
+    private final Map<String, String> headers;
+    private final String body;
     private final int timeoutMs;
 
-    public HttpAction(String verb, String url, int timeoutMs) {
+    public HttpAction(String verb, String url, Map<String, String> headers, String body, int timeoutMs) {
         this.verb = verb == null || verb.isBlank() ? "GET" : verb.toUpperCase(java.util.Locale.ROOT);
         this.url = url;
+        this.headers = headers == null ? Map.of() : Map.copyOf(headers);
+        this.body = body == null ? "" : body;
         this.timeoutMs = Math.max(500, timeoutMs);
     }
 
@@ -41,8 +47,11 @@ public final class HttpAction implements LifecycleAction {
     public boolean perform() throws Exception {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofMillis(timeoutMs));
-        // POST/PUT 给个空 body：面板的 stop/open 都接受空 body
-        b.method(verb, HttpRequest.BodyPublishers.noBody());
+        this.headers.forEach(b::header);
+        HttpRequest.BodyPublisher publisher = body.isEmpty()
+                ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body, java.nio.charset.StandardCharsets.UTF_8);
+        b.method(verb, publisher);
         HttpResponse<Void> resp = CLIENT.send(b.build(), HttpResponse.BodyHandlers.discarding());
         int code = resp.statusCode();
         if (code >= 200 && code < 300) {
@@ -53,7 +62,12 @@ public final class HttpAction implements LifecycleAction {
 
     @Override
     public String describe() {
-        return "http " + verb + " " + cn.jokerhub.orzmclobby.Env.redact(url);
+        StringBuilder sb = new StringBuilder("http ").append(verb).append(' ')
+                .append(cn.jokerhub.orzmclobby.Env.redact(url));
+        if (!headers.isEmpty()) {
+            sb.append(" headers=").append(String.join(",", headers.keySet()));
+        }
+        return sb.toString();
     }
 
     /** 非 2xx：packaged 成异常是为了让上层日志能带上状态码，同时保持接口只有布尔返回。 */
@@ -70,7 +84,7 @@ public final class HttpAction implements LifecycleAction {
         }
 
         /**
-         * 认证/权限类错误重试也没用（key 过期、开错了实例）——上层应停止重试；
+         * 认证/权限类错误重试也没用（密钥过期、开错实例）——上层应停止重试；
          * 其余错误（500「已经在运行」、502、超时）都是可重试的。
          */
         public boolean isPermanent() {

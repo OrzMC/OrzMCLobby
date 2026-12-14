@@ -7,7 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Plugin configuration, stored as config.json next to the plugin's data directory.
@@ -131,8 +133,17 @@ public final class Config {
 
         /** http：请求方法。 */
         public String method = "GET";
-        /** http：URL，支持 {@code ${env:NAME}} 占位。 */
+        /** http：URL，可用 {@code ${secret:NAME}} 引用凭据。 */
         public String url = "";
+        /**
+         * http：附加请求头（值同样支持 {@code ${secret:NAME}}）。
+         *
+         * <p>凭据优先放这里（{@code X-Api-Key} / {@code Authorization}），而不是查询串：
+         * URL 更容易被贴进 issue 或日志，头部更安全。
+         */
+        public Map<String, String> headers = new LinkedHashMap<>();
+        /** http：请求体（非空时按 UTF-8 发送，支持占位）。 */
+        public String body = "";
 
         /** command：argv（不经过 shell，避免注入）。 */
         public List<String> argv = new ArrayList<>();
@@ -141,7 +152,7 @@ public final class Config {
         public String command = "stop";
         /** rcon：端口，0 = 25575（Minecraft 默认）。 */
         public int port = 25575;
-        /** rcon：密码，支持 {@code ${env:NAME}} 占位。 */
+        /** rcon：密码，用 {@code ${secret:NAME}} 引用。 */
         public String password = "";
 
         public boolean isNone() {

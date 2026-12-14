@@ -7,6 +7,43 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号遵循语义化版本。
 写的时候以"服主拿到这一版需要知道什么"为准：新增 / 变更 / 修复 / **升级须知**。
 
+## [Unreleased]
+
+## [1.3.0] - 2026-12-14
+
+### 破坏性变更
+
+- **凭据只认一种来源**：`plugins/orzmclobby/secrets.json`，用 `${secret:名字}` 引用。
+  **删除了** 1.2.x 的 `${env:名字}` 与 `${file:路径}` 两种写法（通用插件只保留一套，用户不用猜；
+  `${file:绝对路径}` 也等于给配置一个「任意本地文件读取」原语，公开插件不该留）。
+  迁移：把旧的 key 写成 `{"panelKey": "…"}`，配置里 `apikey=${secret:panelKey}`。
+- 引用不存在的密钥时**该方向会被禁用**（fail-closed）并打 ERROR，而不是带着空串去认证
+  —— 后者的表现是"面板 403"，用户看不出是配置问题。
+
+### 新增
+
+- **`secrets.json`**：唯一凭据文件，支持多个键（多目标多密钥）、启动时体检权限（POSIX 下
+  group/other 可读会 WARN 建议 `chmod 600`）、值永不进日志（只打印键名）。
+- **`http` 出口支持自定义头与请求体**：`headers`（值支持 `${secret:…}`）与 `body`。
+  凭据优先放头部（`X-Api-Key` / `Authorization`），URL 就能安全地贴出来。
+- **`/orzmclobby status`**（别名 `/oml`）：每个目标一行（状态机阶段 / 在线人数 / 等待与切服队列 / 出口）。
+- **`/orzmclobby reload`**：重读 `config.json` + `secrets.json`，**换密钥/改参数不再重启代理**；
+  正在等待的玩家会被迁移到新的运行态，不会掉进黑洞。
+- 明文密钥嗅探：URL / argv 里直接写了 `apikey=…` 时 WARN，提示改用 `${secret:…}`。
+
+### 变更
+
+- `command` 出口的日志描述也做脱敏（argv 里带 token 时不泄露）。
+
+### 升级须知
+
+1. 换 jar；
+2. 新建 `plugins/orzmclobby/secrets.json`（建议 `chmod 600`），例如 `{"panelKey": "<面板 apikey>"}`；
+3. 配置里所有 `apikey=…` 改成 `apikey=${secret:panelKey}`（或改放 `headers`）；
+4. `/orzmclobby reload` 或重启代理。
+
+不迁移的话：日志会明确报「缺少密钥 X，该方向已禁用」，睡/醒自动关掉，等待屋照常工作。
+
 ## [1.2.1] - 2026-12-13
 
 ### 新增

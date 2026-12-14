@@ -66,6 +66,7 @@ public final class CommandAction implements LifecycleAction {
 
     @Override
     public String describe() {
-        return "command " + String.join(" ", argv);
+        // argv 里可能带 token（curl -H "Authorization: …"），日志一律脱敏
+        return "command " + cn.jokerhub.orzmclobby.Env.redact(String.join(" ", argv));
     }
 }
