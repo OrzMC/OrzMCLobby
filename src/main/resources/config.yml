@@ -1,0 +1,91 @@
+# ============================================================
+#  OrzMC Lobby — 配置（YAML）
+#  改完执行 /orzmclobby reload 应用（等待室的几何参数除外，那部分需要重启代理）
+#  凭据不写在这里：见同目录 secrets.yml
+# ============================================================
+
+# 总开关
+enabled: true
+
+# 登录时先按这个服判定“在不在线”（也就是 velocity.toml 里 try 的第一个服）
+targetServer: paper
+
+# 兜底服：玩家先落到这里，目标服恢复后自动回送。留空 = 不启用
+fallbackServer: ""
+
+# 上面那套兜底回送的开关与轮询
+autoReturnEnabled: true
+autoReturnPollMs: 2000
+autoReturnMaxAttempts: 3
+
+# 虚拟等待屋（依赖 LimboAPI 插件）
+waitingRoomEnabled: true
+# 最长等待；同时决定 LimboAPI 的读超时（别低于目标服启动时间）
+waitingRoomMaxWaitSeconds: 900
+
+# 就绪 → 真正交接之间的提示（毫秒）。0 = 立刻送走
+handoverNoticeMs: 1500
+handoverSound: "minecraft:block.note_block.bell"
+handoverSoundVolume: 1.0
+handoverSoundPitch: 1.0
+handoverTitle: true
+
+# 等待屋外观：半径 16 → 内部 33×33、外形 35×35×9
+roomRadius: 16
+roomBaseY: 64
+roomWallHeight: 7
+floorBlock: "minecraft:stone_bricks"
+wallBlock: "minecraft:stone_bricks"
+accentBlock: "minecraft:oak_planks"
+glassBlock: "minecraft:glass"
+lightBlock: "minecraft:sea_lantern"
+
+# 调试日志（每个事件/每次轮询都打一行）
+debug: false
+
+# ============================================================
+#  按需启停（睡 / 醒）。空列表 = 只兜人、不启停（1.1.x 行为）
+#  每个目标：idle（什么时候睡）+ wake/sleep（怎么睡、怎么醒）
+#    mode: none | http | command | rcon
+#  凭据用 ${secret:名字} 引用 secrets.yml 里的键
+# ============================================================
+targets: []
+# targets:
+#   - server: paper
+#     label: ""                       # 展示名，空 = 用 server
+#     idle:
+#       enabled: true
+#       emptyMinutes: 5               # 连续空载多久休眠
+#       minUptimeMinutes: 10          # 起来后至少活多久才允许休眠（防抖）
+#       crashWake: true               # 后端崩溃时是否自动唤醒
+#     # MCSManager 只认 ?apikey= 查询参数（X-Api-Key 头会 403），所以这里放查询串里。
+#     # 其它服务（自建 webhook / 云 API）优先用 headers，URL 就能安全贴出去：
+#     #   headers: { Authorization: "Bearer ${secret:panelKey}" }
+#     wake:
+#       mode: http
+#       method: POST
+#       timeoutMs: 20000              # 面板 open 会阻塞到容器起来，别低于 10s
+#       url: "http://127.0.0.1:23333/api/protected_instance/open?apikey=${secret:panelKey}&daemonId=<daemon>&uuid=<paper-uuid>"
+#     sleep:
+#       mode: http
+#       method: POST
+#       timeoutMs: 20000
+#       url: "http://127.0.0.1:23333/api/protected_instance/stop?apikey=${secret:panelKey}&daemonId=<daemon>&uuid=<paper-uuid>"
+#
+#   没有面板时换成 systemd / 脚本：
+#     wake:  { mode: command, argv: ["systemctl", "start", "minecraft-paper"] }
+#     sleep: { mode: command, argv: ["systemctl", "stop", "minecraft-paper"] }
+#   只想让后端自己优雅退出（不需要任何外部权限）：
+#     sleep: { mode: rcon, port: 25575, command: stop, password: "${secret:paperRcon}" }
+
+# 并发与限速（一般不用改）
+concurrency:
+  handoverPerSecond: 2         # 多人同时就绪时按这个速度送进去
+  maxPendingPerTarget: 60      # 单个目标最多排队的切服玩家
+  wakeBackoffSeconds: [20, 40, 80]   # 唤醒失败的重试间隔；数组长度 = 最多尝试次数
+  wakeGraceSeconds: 30         # 最后一次尝试后等多久判定“起不来”
+  sleepCooldownSeconds: 60     # 两次休眠的最小间隔
+  crashWakeWindowSeconds: 300  # 崩溃唤醒熔断窗口
+  crashWakeMaxPerWindow: 2     # 窗口内最多自动唤醒几次
+  tickMs: 250                  # 看门狗节拍
+  pingIntervalMs: 2000         # 每个目标的 ping 间隔

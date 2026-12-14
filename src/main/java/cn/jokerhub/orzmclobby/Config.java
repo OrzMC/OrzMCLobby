@@ -7,9 +7,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Plugin configuration, stored as config.json next to the plugin's data directory.
@@ -182,23 +184,131 @@ public final class Config {
         public int pingIntervalMs = 2000;
     }
 
+    public static final String FILE_NAME = "config.yml";
+    private static final String LEGACY_JSON = "config.json";
+    private static final String TEMPLATE = "/config.yml";
+
+    /**
+     * 读配置。三种情况：
+     * <ol>
+     *   <li>有 {@code config.yml} → 直接读；</li>
+     *   <li>只有旧的 {@code config.json} → <b>自动迁移</b>成 YAML（旧文件保留，日志提示可删）；</li>
+     *   <li>都没有 → 写出<b>带注释的模板</b>（打包在 jar 里），用户照着改即可。</li>
+     * </ol>
+     */
+    /** 无日志重载（单测用；生产走 {@link #load(Path, org.slf4j.Logger)}）。 */
+    public static Config load(Path dataDirectory) {
+        return load(dataDirectory, null);
+    }
+
     public static Config load(Path dataDirectory, org.slf4j.Logger logger) {
-        Path file = dataDirectory.resolve("config.json");
+        Path file = dataDirectory.resolve(FILE_NAME);
+        Path legacy = dataDirectory.resolve(LEGACY_JSON);
         try {
             Files.createDirectories(dataDirectory);
-            if (!Files.exists(file)) {
-                String json = GSON.toJson(new Config());
-                Files.write(file, json.getBytes(StandardCharsets.UTF_8));
-                logger.info("Wrote default config to {}", file);
-                return normalize(GSON.fromJson(json, Config.class), logger);
+            if (!Files.exists(file) && Files.exists(legacy)) {
+                Config migrated = readJson(legacy, logger);
+                YamlFile.writeMap(file, toMap(migrated));
+                if (logger != null) {
+                    logger.warn("已把 {} 迁移为 {}（旧文件保留，确认无误后可删除；注释需手动补回）",
+                            LEGACY_JSON, FILE_NAME);
+                }
+                return migrated;
             }
-            String json = Files.readString(file, StandardCharsets.UTF_8);
-            Config loaded = GSON.fromJson(json, Config.class);
-            return normalize(loaded == null ? new Config() : loaded, logger);
+            if (!Files.exists(file)) {
+                if (!YamlFile.copyResource(TEMPLATE, file)) {
+                    YamlFile.writeMap(file, toMap(new Config()));
+                }
+                if (logger != null) {
+                    logger.info("已生成带注释的默认配置 {}", file);
+                }
+            }
+            return parse(file, logger);
         } catch (IOException | RuntimeException e) {
-            logger.warn("Failed to read config.json ({}), using defaults.", e.toString());
+            if (logger != null) {
+                logger.warn("读取 {} 失败（{}），使用内置默认值。", file.getFileName(), e.toString());
+            }
             return normalize(new Config(), logger);
         }
+    }
+
+    private static Config parse(Path file, org.slf4j.Logger logger) throws IOException {
+        Map<String, Object> map = YamlFile.readMap(file);
+        warnUnknownKeys(map, logger);
+        // YAML → Map → JSON → Gson：默认值与校验只有一份实现，不因格式分叉
+        String json = GSON.toJson(map);
+        Config loaded = GSON.fromJson(json, Config.class);
+        return normalize(loaded == null ? new Config() : loaded, logger);
+    }
+
+    private static Config readJson(Path file, org.slf4j.Logger logger) throws IOException {
+        String json = Files.readString(file, StandardCharsets.UTF_8);
+        Config loaded = GSON.fromJson(json, Config.class);
+        return normalize(loaded == null ? new Config() : loaded, logger);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> toMap(Config cfg) {
+        Map<String, Object> map = GSON.fromJson(GSON.toJson(cfg), Map.class);
+        // Gson 反序列化成弱类型 Map 时所有数字都是 Double；写 YAML 前把整数值还原成整数，
+        // 否则迁移出来的文件是 `autoReturnPollMs: 2000.0` 这种别扭写法。
+        return (Map<String, Object>) normalizeNumbers(map);
+    }
+
+    private static Object normalizeNumbers(Object value) {
+        if (value instanceof Double d) {
+            if (d == Math.rint(d) && Math.abs(d) < 1e15) {
+                return d.longValue();
+            }
+            return d;
+        }
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            map.forEach((k, v) -> out.put(String.valueOf(k), normalizeNumbers(v)));
+            return out;
+        }
+        if (value instanceof List<?> list) {
+            List<Object> out = new ArrayList<>();
+            list.forEach(v -> out.add(normalizeNumbers(v)));
+            return out;
+        }
+        return value;
+    }
+
+    /** 拼错的键不会生效也不会报错——这里把不认识的键名指出来。 */
+    private static void warnUnknownKeys(Map<String, Object> map, org.slf4j.Logger logger) {
+        if (logger == null) {
+            return;
+        }
+        Set<String> known = fieldNames(Config.class);
+        for (String key : map.keySet()) {
+            if (!known.contains(key)) {
+                logger.warn("config.yml 里有未知键 '{}'（拼写错误？）", key);
+            }
+        }
+        Object targets = map.get("targets");
+        if (targets instanceof List<?> list) {
+            Set<String> targetKeys = fieldNames(Target.class);
+            for (Object element : list) {
+                if (element instanceof Map<?, ?> entry) {
+                    for (Object key : entry.keySet()) {
+                        if (!targetKeys.contains(String.valueOf(key))) {
+                            logger.warn("config.yml 的 targets[] 里有未知键 '{}'（拼写错误？）", key);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static Set<String> fieldNames(Class<?> type) {
+        Set<String> names = new HashSet<>();
+        for (java.lang.reflect.Field f : type.getDeclaredFields()) {
+            if (!java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+                names.add(f.getName());
+            }
+        }
+        return names;
     }
 
     /** 补默认值、兼容旧配置、校验非法项（非法项降级为 none 并 warn）。 */

@@ -37,7 +37,9 @@ import org.slf4j.Logger;
  */
 public final class Secrets {
 
-    public static final String FILE_NAME = "secrets.json";
+    public static final String FILE_NAME = "secrets.yml";
+    private static final String LEGACY_JSON = "secrets.json";
+    private static final String TEMPLATE = "/secrets.yml";
 
     private static final Gson GSON = new Gson();
 
@@ -61,21 +63,26 @@ public final class Secrets {
 
     public static Secrets load(Path dataDir, Logger logger) {
         Path file = dataDir.resolve(FILE_NAME);
-        if (!Files.isRegularFile(file)) {
-            return new Secrets(file, Map.of());
-        }
-        checkPermissions(file, logger);
+        Path legacy = dataDir.resolve(LEGACY_JSON);
         try {
-            String json = Files.readString(file, StandardCharsets.UTF_8);
-            Map<String, String> parsed = GSON.fromJson(json, new TypeToken<Map<String, String>>() {
-            }.getType());
-            if (parsed == null) {
+            if (!Files.isRegularFile(file) && Files.isRegularFile(legacy)) {
+                Secrets migrated = readJson(legacy, logger);
+                YamlFile.writeMap(file, new LinkedHashMap<>(migrated.values));
+                if (logger != null) {
+                    logger.warn("已把 {} 迁移为 {}（旧文件保留，确认无误后可删除）", LEGACY_JSON, FILE_NAME);
+                }
+                return migrated;
+            }
+            if (!Files.isRegularFile(file)) {
+                YamlFile.copyResource(TEMPLATE, file);
                 return new Secrets(file, Map.of());
             }
+            checkPermissions(file, logger);
+            Map<String, Object> raw = YamlFile.readMap(file);
             Map<String, String> cleaned = new LinkedHashMap<>();
-            parsed.forEach((k, v) -> {
-                if (k != null && !k.isBlank() && v != null && !v.isBlank()) {
-                    cleaned.put(k.trim(), v.trim());
+            raw.forEach((k, v) -> {
+                if (k != null && !k.isBlank() && v != null && !String.valueOf(v).isBlank()) {
+                    cleaned.put(k.trim(), String.valueOf(v).trim());
                 }
             });
             if (logger != null && !cleaned.isEmpty()) {
@@ -89,6 +96,24 @@ public final class Secrets {
             }
             return new Secrets(file, Map.of());
         }
+    }
+
+    private static Secrets readJson(Path legacy, Logger logger) throws IOException {
+        String json = Files.readString(legacy, StandardCharsets.UTF_8);
+        Map<String, String> parsed = GSON.fromJson(json, new TypeToken<Map<String, String>>() {
+        }.getType());
+        Map<String, String> cleaned = new LinkedHashMap<>();
+        if (parsed != null) {
+            parsed.forEach((k, v) -> {
+                if (k != null && !k.isBlank() && v != null && !v.isBlank()) {
+                    cleaned.put(k.trim(), v.trim());
+                }
+            });
+        }
+        if (logger != null && !cleaned.isEmpty()) {
+            logger.info("Loaded {} secret(s) from {}", cleaned.size(), legacy);
+        }
+        return new Secrets(legacy, cleaned);
     }
 
     private static void checkPermissions(Path file, Logger logger) {

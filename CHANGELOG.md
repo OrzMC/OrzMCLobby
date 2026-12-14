@@ -9,6 +9,32 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-14
+
+### 破坏性变更
+
+- **配置改成 YAML**：`config.yml` / `secrets.yml`（原来的 `config.json` / `secrets.json` 不再写入）。
+  理由：JSON 的大括号与引号对服主不友好，YAML 还能写注释。
+  升级自动完成：首次启动若只找到旧的 `*.json`，会**自动转换**成 YAML 并保留旧文件
+  （日志提示「已把 config.json 迁移为 config.yml」）；转换产物没有注释，可对照模板整理。
+- 首次运行会写出**带中文注释的完整模板** `config.yml`（打包在 jar 里），每个键都有说明；
+  `secrets.yml` 同样带示例注释。改配置时不用再翻文档。
+
+### 新增
+
+- YAML 解析器（SnakeYAML）**shade 进插件 jar**（代理只自带 TOML，不提供 YAML），
+  因此无需用户额外装任何东西；jar 从 67 KB 变成约 396 KB。
+- **未知键告警**：`config.yml` 里拼错的键会打 WARN（否则改了没生效还找不到原因）。
+- 实测记录：**MCSManager 不接受 `X-Api-Key` 请求头**（403），面板场景必须把 `apikey` 放查询串；
+  `headers` 是给自建 webhook / 云 API 用的。
+- **模板漂移守卫**（单测）：打包的 `config.yml` 必须与内置默认值逐字段一致，
+  改了默认值却忘记同步模板会直接测试失败。
+
+### 升级须知
+
+换 jar 重启即可；旧的 `config.json` / `secrets.json` 会被自动转换成 `*.yml`（旧文件不删，确认后可删）。
+如果之前手改过密钥文件权限，记得对新文件再 `chmod 600 secrets.yml`。
+
 ## [1.3.0] - 2026-12-14
 
 ### 破坏性变更
