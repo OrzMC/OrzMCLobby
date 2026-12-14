@@ -11,6 +11,10 @@
 
 ### 文档
 
+- `CONTRIBUTING.md` 增加「依赖升级（Dependabot）」一节：CI 全绿才合、多个 PR 合并后要在 main 上
+  复跑组合门禁（单个 PR 绿 ≠ 组合绿）、gson 是 compileOnly 需同步测试依赖、junit 大版本要核实
+  `testRuntimeClasspath` 实际版本。
+
 - 面向公开发布重写 README：**快速开始（5 分钟）**、完整 MCSManager 双目标示例、动作字段表、
   运行时行为表、排障表、已知限制；新增英文版 [`README.en.md`](README.en.md)。
 - 新增 [`docs/examples.md`](docs/examples.md)：六份可直接抄的配置（MCSManager / systemd / docker /

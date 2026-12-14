@@ -24,6 +24,31 @@ bash scripts/inspect-jar.sh               # JAR 门禁：结构、版本、必�
   CI 校验一致，发布流水线再校验与 tag 一致。
 - 发版：`CHANGELOG.md` 增加 `## [x.y.z]` 小节 → 打 `vX.Y.Z` tag → 流水线构建、校验、发布。
 
+## 依赖升级（Dependabot）
+
+Dependabot 会给 `build.gradle.kts` 与 gradle wrapper 开 PR。处理顺序建议：
+
+1. **先看 CI**：`gh pr view <n> --json mergeable,statusCheckRollup` —— 4 个检查（build / Analyze Java /
+   CodeQL / pr-title）全绿再动；
+2. **squash 合并并删分支**：`gh pr merge <n> --squash --delete-branch`；
+3. **多个 PR 依次合并后，在 main 上重跑一遍组合门禁**（单个 PR 绿 ≠ 组合绿）：
+
+   ```bash
+   ./gradlew --no-daemon clean build test     # 用例数应保持 23
+   bash scripts/inspect-jar.sh
+   ./gradlew --no-daemon -q dependencies --configuration testRuntimeClasspath | grep junit-jupiter
+   ```
+
+4. 回父仓库 **bump 指针**（一次提交一个子模块）。
+
+踩过的点：
+
+- `gson` 是 `compileOnly`（运行时由代理提供），升级只影响编译与测试；**测试依赖要同步版本**，否则两边不一致。
+- `junit-jupiter` 跨大版本（5 → 6）时，除了看 CI，还要确认 `testRuntimeClasspath` 里真的是新版本；
+  `junit-platform-launcher` 由 jupiter 的 BOM 约束，不需要单独写版本。
+- `gradle-wrapper` 升级后首次构建会重新下载 distribution，属正常。
+- 不要用 `@dependabot merge` 之类的自动合并：先让 CI 跑完，再按上面第 3 步复跑组合门禁。
+
 ## 目录
 
 ```
