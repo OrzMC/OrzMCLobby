@@ -167,7 +167,8 @@ folia: SLEEPING players=0 waiting=0 pending=0 wake=http sleep=http
 | 玩家登录，目标服已在运行 | 插件不介入，Velocity 按 `velocity.toml` 的 `try` 正常路由 |
 | 玩家登录，目标服没起 | 进等待屋 + 触发 `wake`；就绪后按 `handoverPerSecond` 逐个送入 |
 | 玩家在 A 服执行 `/server B`，B 没起 | **拦下这次切换**，玩家留在 A 继续玩，后台唤醒 B，就绪后自动送过去 |
-| 有玩家的后端掉线/崩溃 | 把玩家兜进等待屋 + 请求唤醒（带熔断，避免崩溃循环） |
+| 有玩家的后端掉线/崩溃 | 玩家会被**断开**（代理保不住连接，见「已知限制」），提示语写明"正在重启，请重连"；插件同时**立刻请求唤醒**，重连时通常已在启动甚至已就绪 |
+| 切服途中目标服挂了 | 保留连接 + 提示"还在启动，正在重试"（这种情况 Velocity 允许保留） |
 | 多人同时进 | 只下发**一次**唤醒；ping 每目标一份（不是每人一份） |
 | 目标服空载 | `emptyMinutes` 后执行 `sleep`；队列里有人时永不休眠 |
 
@@ -201,6 +202,10 @@ folia: SLEEPING players=0 waiting=0 pending=0 wake=http sleep=http
 - 唤醒耗时取决于你的后端：MCSManager 实例第一次启动通常 **90–120 秒**（容器的 `open` 会阻塞到创建完成，
   所以 `timeoutMs` 别低于 10 秒）。
 - 等待屋是内存世界，玩家在里面**不能**建造/掉落（这是有意的）。
+- **后端掉线时无法把已在线玩家"挪进"等待屋**：Velocity 的 `KickedFromServerEvent` 在
+  "被当前后端踢掉"时，`Notify` 结果等同于 `disconnect`（只有切服途中的 kick 才保留连接）。
+  后端没了，代理只能断开或转到另一个已注册后端。所以本插件的行为是：**立刻重启 + 断开并提示重连**，
+  重连即进等待屋。想彻底避免掉线，可以保留一个常驻 lobby 服并配置 `fallbackServer`。
 
 ---
 

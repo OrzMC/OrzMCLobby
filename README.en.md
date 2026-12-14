@@ -128,7 +128,7 @@ paper: SLEEPING players=0 waiting=0 pending=0 wake=http sleep=http
 | Join, backend is up | not touched — Velocity routes as usual |
 | Join, backend is down | waiting room + `wake`; players are handed over at `handoverPerSecond` |
 | `/server B` while B is asleep | the switch is held back, **the player keeps playing on A**, B wakes in the background, then they are moved |
-| Backend with players dies | players fall back into the waiting room and a wake is requested (with a circuit breaker) |
+| Backend with players dies | players are **disconnected** with an actionable message (a proxy cannot keep a connection whose backend vanished) while a wake is requested immediately — rejoining lands in the waiting room |
 | Many joins at once | exactly **one** wake request; one ping per target |
 
 ---
@@ -140,6 +140,11 @@ paper: SLEEPING players=0 waiting=0 pending=0 wake=http sleep=http
   [`docs/limboapi.md`](docs/limboapi.md).
 - Wake latency is your backend's startup time; MCSManager instances typically need **90–120 s**.
 - The waiting room is a memory world: no building, no drops (by design).
+- **Players on a backend that dies cannot be moved into the waiting room**: Velocity only keeps the
+  connection for kicks *during a server switch*; otherwise the `Notify` result disconnects.
+  The plugin therefore restarts the backend immediately and asks the player to reconnect
+  (reconnecting goes through the waiting room). Configure `fallbackServer` if you want a real
+  always-on lobby to absorb such drops.
 
 ---
 
