@@ -7,7 +7,7 @@
 - [2. systemd 托管的后端](#2-systemd-托管的后端)
 - [3. Docker 托管（非 MCSManager）](#3-docker-托管非-mcsmanager)
 - [4. 只用 RCON：让后端自己退出，唤醒交给面板](#4-只用-rcon让后端自己退出唤醒交给面板)
-- [5. 不用面板，也不启停（只做等待屋 + 自动回送）](#5-不用面板也不启停只做等待屋--自动回送)
+- [5. 不用面板，也不启停（只做等待屋）](#5-不用面板也不启停只做等待屋)
 - [6. 灰度：先只观察，不动手](#6-灰度先只观察不动手)
 
 ---
@@ -133,15 +133,15 @@ targets:
 
 ---
 
-## 5. 不用面板，也不启停（只做等待屋 + 自动回送）
+## 5. 不用面板，也不启停（只做等待屋）
 
 ```yaml
 targetServer: paper
 targets: []
-# 可选：玩家先落到大厅服，目标服恢复后自动回送
-fallbackServer: hub
-autoReturnEnabled: true
 ```
+
+这就是最省资源的形态：只有等待屋（内存世界），不启停任何后端、不引入常驻大厅服。
+后端挂了 → 玩家重连时进等待屋，等后端起来（或人工启动）后自动送入。
 
 ---
 
@@ -171,61 +171,3 @@ targets:
 
 - 测试服可以激进（`2 / 5`），省资源优先；
 - 对外服建议保守（`10 / 15`），避免“刚起来又睡”造成玩家体感抖动。
-
----
-
-## 7. 零掉线：常驻 limbo 后端 + fallbackServer
-
-代理**没有"假后端"** —— 后端没了，它只能断开或转到另一个**已注册**的后端。所以想让
-"后端掉线但不踢人"，需要一个常驻的轻量后端。
-
-推荐 [NanoLimbo](https://github.com/Nan1t/NanoLimbo)（约 2 MB，只吃几十 MB 堆，纯内存世界）。
-
-### 1) 跑一个 NanoLimbo
-
-```bash
-java -Xms64M -Xmx128M -jar NanoLimbo-<version>.jar   # 默认监听 65535，配置见其 settings.yml
-```
-
-用 MCSManager 托管也可以（实例类型 `universal`，启动命令同上）。
-
-### 2) 在 Velocity 注册它，并让它成为兜底
-
-`velocity.toml`：
-
-```toml
-[servers]
-paper = "127.0.0.1:25565"
-lobby = "127.0.0.1:65535"      # NanoLimbo
-
-# 后端挂掉时 Velocity 会按 try 列表继续尝试 → 直接把玩家转到 lobby
-try = ["paper", "lobby"]
-```
-
-### 3) 让插件接管"回送"与"唤醒"
-
-```yaml
-fallbackServer: lobby        # 玩家落到这里；目标服就绪后自动送回
-autoReturnEnabled: true
-targetServer: paper
-
-targets:
-  - server: paper
-    idle: { emptyMinutes: 5, minUptimeMinutes: 10 }
-    wake:  { mode: http, method: POST, timeoutMs: 20000,
-             url: "http://…/protected_instance/open?apikey=${secret:panelKey}&daemonId=…&uuid=…" }
-    sleep: { mode: http, method: POST, timeoutMs: 20000,
-             url: "http://…/protected_instance/stop?apikey=${secret:panelKey}&daemonId=…&uuid=…" }
-```
-
-现在的链路：
-
-| 事件 | 结果 |
-|---|---|
-| 玩家在 paper 上，paper 被停/崩 | 提示"先送你到 lobby，服务器起来后自动回去" → **玩家落到 NanoLimbo，不掉线** |
-| 有人在 lobby 上等 | 插件把这次等待当作"有人要进" → 唤醒 paper（去重/退避/限速交接） |
-| paper 就绪 | 自动把 lobby 上的玩家送回 paper（`autoReturnMaxAttempts` 次重试） |
-| 登录时 paper 没起 | 仍然走**等待屋**（LimboAPI），比先进 lobby 再回送少一跳 |
-
-> 只想要"掉线不掉线"，可以关掉等待屋（`waitingRoomEnabled: false`）：登录时也会先落到 lobby，
-> 由自动回送送到 paper。代价是玩家多看一次"正在进入"。

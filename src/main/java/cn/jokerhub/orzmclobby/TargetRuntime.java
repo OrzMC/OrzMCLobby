@@ -412,7 +412,7 @@ public final class TargetRuntime {
             pending.remove(id);
             return;
         }
-        int max = Math.max(1, plugin.getConfig().autoReturnMaxAttempts);
+        int max = Math.max(1, concurrency.switchMaxAttempts);
         if (entry.attempts() >= max) {
             pending.remove(id);
             plugin.getProxy().getPlayer(id).ifPresent(p -> p.sendActionBar(
@@ -460,6 +460,11 @@ public final class TargetRuntime {
 
     public boolean isWaiting(UUID id) {
         return waitingIds.contains(id);
+    }
+
+    /** 玩家已经在该目标服上：把切服队列里的残留条目清掉（兜底去重）。 */
+    public void completePending(UUID id) {
+        inbox.add(() -> pending.remove(id));
     }
 
     /** reload 时把还在等待的会话迁移到新的运行态（队列交接由新看门狗继续驱动）。 */

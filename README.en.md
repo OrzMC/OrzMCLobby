@@ -39,7 +39,7 @@ That is why nothing here is tied to a particular panel: switching environments i
 | LimboAPI | **1.2.0** — see [`docs/limboapi.md`](docs/limboapi.md) for known issues |
 | Java | 25 (matches Velocity 4.3.1) |
 
-> Without LimboAPI the plugin still loads: the waiting room and crash fallback are disabled,
+> Without LimboAPI the plugin still loads: the waiting room is disabled,
 > while sleep/wake keeps working.
 
 ---
@@ -143,10 +143,8 @@ paper: SLEEPING players=0 waiting=0 pending=0 wake=http sleep=http
 - **Players on a backend that dies cannot be moved into the waiting room**: Velocity only keeps the
   connection for kicks *during a server switch*; otherwise the `Notify` result disconnects.
   The plugin therefore restarts the backend immediately and asks the player to reconnect
-  (reconnecting goes through the waiting room). For **zero disconnects** run a tiny always-on
-  limbo backend (e.g. NanoLimbo) and set `fallbackServer` — the plugin then *redirects* instead of
-  disconnecting and sends players back once the target is ready:
-  [`docs/examples.md`](docs/examples.md#7-零掉线常驻-limbo-后端--fallbackserver).
+  (reconnecting goes through the waiting room). There is intentionally **no always-on lobby
+  server**: the waiting room is a memory world (virtually zero cost) and is the only fallback.
 
 ---
 

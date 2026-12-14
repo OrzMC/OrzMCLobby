@@ -22,6 +22,33 @@
 - 新增 Issue 模板（bug report 强制附 `status` 输出，提醒不要贴密钥）。
 
 
+## [1.5.0] - 2026-12-14
+
+### 破坏性变更（移除）
+
+- **删除「常驻大厅 / 自动回送」整套能力**：`fallbackServer`、`autoReturnEnabled`、
+  `autoReturnPollMs`、`autoReturnMaxAttempts` 全部移除，连同 `KickedFromServerEvent` 里
+  "重定向到 fallback" 的分支。
+  原因：本插件的定位是**用最小资源实现等待屋** —— 等待屋本身就是内存世界（几乎零占用），
+  再要求服主常驻一个大厅服（哪怕只有几十 MB）与"省资源"的目标相悖。
+  老配置里残留这些键不会报错，只会打一条明确的「已移除」提示。
+
+  | 如果你的需求是 | 现在的做法 |
+  |---|---|
+  | 后端没起来时别把玩家踢下线 | 等待屋（登录路径），后端就绪自动送入 |
+  | 后端崩溃时不丢人 | 记住：代理保不住连接（Velocity 语义），插件会**立刻重启**后端，玩家重连即进等待屋 |
+  | 玩家一直在线不缺人 | 这需要真实后端可转（常驻大厅），本插件明确不提供 |
+
+### 变更
+
+- 切服重试次数从已删除的 `autoReturnMaxAttempts` 迁到 `concurrency.switchMaxAttempts`（默认 3）。
+- `ServerConnectedEvent` 改为清 `TargetRuntime` 的切服队列残留（`completePending`）。
+
+### 升级须知
+
+换 jar 重启即可。如果 `config.yml` 里还有 `fallbackServer` / `autoReturn*`，删掉它们
+（保留也能启动，日志会提示已移除）。
+
 ## [1.4.2] - 2026-12-14
 
 ### 新增
