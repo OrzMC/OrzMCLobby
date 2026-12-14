@@ -39,7 +39,7 @@ dependencies {
     implementation("org.yaml:snakeyaml:2.3")
 
     // 纯逻辑单测（状态机 / 配置 / 脱敏），不依赖 Velocity 运行时
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
+    testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     // gson 也是 compileOnly（运行时由代理提供），测试需要真的实现
     testImplementation("com.google.code.gson:gson:2.11.0")
