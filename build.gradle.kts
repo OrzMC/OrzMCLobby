@@ -36,8 +36,6 @@ dependencies {
     // 纯逻辑单测（状态机 / 配置 / 脱敏），不依赖 Velocity 运行时
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    // 测试里用 NopLogger（velocity-api 是 compileOnly，测试类路径上没有 slf4j）
-    testImplementation("org.slf4j:slf4j-api:2.0.16")
     // gson 也是 compileOnly（运行时由代理提供），测试需要真的实现
     testImplementation("com.google.code.gson:gson:2.11.0")
 }

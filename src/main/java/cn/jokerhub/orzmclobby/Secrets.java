@@ -54,6 +54,11 @@ public final class Secrets {
         return new Secrets(dataDir.resolve(FILE_NAME), Map.of());
     }
 
+    /** 不带日志的加载（单测用；生产走 {@link #load(Path, Logger)}）。 */
+    public static Secrets load(Path dataDir) {
+        return load(dataDir, null);
+    }
+
     public static Secrets load(Path dataDir, Logger logger) {
         Path file = dataDir.resolve(FILE_NAME);
         if (!Files.isRegularFile(file)) {
@@ -73,13 +78,15 @@ public final class Secrets {
                     cleaned.put(k.trim(), v.trim());
                 }
             });
-            if (!cleaned.isEmpty()) {
+            if (logger != null && !cleaned.isEmpty()) {
                 logger.info("Loaded {} secret(s) from {}: {}", cleaned.size(), file,
                         String.join(", ", cleaned.keySet()));
             }
             return new Secrets(file, cleaned);
         } catch (IOException | RuntimeException e) {
-            logger.error("Failed to read {} ({}), treating as empty.", file, e.toString());
+            if (logger != null) {
+                logger.error("Failed to read {} ({}), treating as empty.", file, e.toString());
+            }
             return new Secrets(file, Map.of());
         }
     }
@@ -91,7 +98,7 @@ public final class Secrets {
                     || perms.contains(PosixFilePermission.OTHERS_READ)
                     || perms.contains(PosixFilePermission.GROUP_WRITE)
                     || perms.contains(PosixFilePermission.OTHERS_WRITE);
-            if (loose) {
+            if (loose && logger != null) {
                 logger.warn("{} 对同组/其他用户可读写，建议 chmod 600 {}", file, FILE_NAME);
             }
         } catch (UnsupportedOperationException | IOException ignored) {

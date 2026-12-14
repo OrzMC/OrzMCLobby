@@ -17,7 +17,7 @@ class SecretsAndEnvTest {
     void loadsNamedSecretsAndOnlyExposesNames(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve(Secrets.FILE_NAME),
                 "{\"paperPanelKey\":\" k-123 \", \"foliaPanelKey\":\"f-456\"}", StandardCharsets.UTF_8);
-        Secrets secrets = Secrets.load(dir, org.slf4j.helpers.NOPLogger.NOP_LOGGER);
+        Secrets secrets = Secrets.load(dir);
         assertEquals(2, secrets.size());
         assertEquals("k-123", secrets.get("paperPanelKey"));
         assertTrue(secrets.has("foliaPanelKey"));
@@ -27,7 +27,7 @@ class SecretsAndEnvTest {
 
     @Test
     void missingFileIsEmptyNotFatal(@TempDir Path dir) {
-        Secrets secrets = Secrets.load(dir, org.slf4j.helpers.NOPLogger.NOP_LOGGER);
+        Secrets secrets = Secrets.load(dir);
         assertEquals(0, secrets.size());
         assertEquals("", secrets.get("any"));
     }
@@ -35,7 +35,7 @@ class SecretsAndEnvTest {
     @Test
     void expandsSecretPlaceholder(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve(Secrets.FILE_NAME), "{\"k\":\"s3cret\"}", StandardCharsets.UTF_8);
-        Secrets secrets = Secrets.load(dir, org.slf4j.helpers.NOPLogger.NOP_LOGGER);
+        Secrets secrets = Secrets.load(dir);
         assertEquals("http://h/open?apikey=s3cret&uuid=u",
                 Env.expand("http://h/open?apikey=${secret:k}&uuid=u", secrets));
         assertEquals(List.of(), Env.findMissing("http://h/open?apikey=${secret:k}", secrets));
@@ -44,7 +44,7 @@ class SecretsAndEnvTest {
     @Test
     void unknownSecretBecomesEmptyAndIsReported(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve(Secrets.FILE_NAME), "{\"k\":\"s3cret\"}", StandardCharsets.UTF_8);
-        Secrets secrets = Secrets.load(dir, org.slf4j.helpers.NOPLogger.NOP_LOGGER);
+        Secrets secrets = Secrets.load(dir);
         assertEquals("apikey=", Env.expand("apikey=${secret:nope}", secrets));
         assertEquals(List.of("nope"), Env.findMissing("apikey=${secret:nope}", secrets));
     }
