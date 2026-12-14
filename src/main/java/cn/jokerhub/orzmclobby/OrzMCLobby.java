@@ -53,7 +53,7 @@ import org.slf4j.Logger;
 @Plugin(
         id = "orzmclobby",
         name = "OrzMC Lobby",
-        version = "1.4.1",
+        version = "1.4.2",
         description = "Virtual waiting room + on-demand server lifecycle for the OrzMC network.",
         authors = {"OrzMC"},
         dependencies = {@Dependency(id = "limboapi", optional = true)}
@@ -497,13 +497,27 @@ public final class OrzMCLobby {
                     .append(Component.text(name + " 还在启动，正在重试…\n").color(NamedTextColor.YELLOW))
                     .build()));
         } else {
-            // 被当前后端踢掉：代理无法保住连接（Notify 在这里等于 disconnect），
-            // 显式断开并给出可照着做的提示；重连会走等待屋路径。
-            event.setResult(KickedFromServerEvent.DisconnectPlayer.create(Component.text()
-                    .append(Component.text(name + " 掉线了，正在自动重启。\n").color(NamedTextColor.YELLOW))
-                    .append(Component.text("请重新连接：你会先进入等待厅，服务器起来后自动送你进去。")
-                            .color(NamedTextColor.GRAY))
-                    .build()));
+            // 被当前后端踢掉：Velocity 无法保住连接（Notify 在这里等于 disconnect）。
+            // 如果配了常驻 fallback 服（例如 NanoLimbo），就**重定向**过去，玩家不掉线；
+            // 否则显式断开并给出可照着做的提示，重连会走等待屋路径。
+            RegisteredServer fallback = config != null && config.fallbackServer != null
+                    && !config.fallbackServer.isBlank()
+                    ? proxy.getServer(config.fallbackServer).orElse(null)
+                    : null;
+            if (fallback != null && !fallback.getServerInfo().getName()
+                    .equalsIgnoreCase(event.getServer().getServerInfo().getName())) {
+                event.setResult(KickedFromServerEvent.RedirectPlayer.create(fallback, Component.text()
+                        .append(Component.text(name + " 掉线了，正在自动重启。\n").color(NamedTextColor.YELLOW))
+                        .append(Component.text("先送你到 " + config.fallbackServer + "，服务器起来后自动回去。")
+                                .color(NamedTextColor.GRAY))
+                        .build()));
+            } else {
+                event.setResult(KickedFromServerEvent.DisconnectPlayer.create(Component.text()
+                        .append(Component.text(name + " 掉线了，正在自动重启。\n").color(NamedTextColor.YELLOW))
+                        .append(Component.text("请重新连接：你会先进入等待厅，服务器起来后自动送你进去。")
+                                .color(NamedTextColor.GRAY))
+                        .build()));
+            }
         }
         if (config != null && config.debug) {
             logger.info("[debug] {} kicked from {} (duringConnect={}), wake requested",
@@ -571,6 +585,12 @@ public final class OrzMCLobby {
                     online = isServerOnline(target);
                 }
                 if (!online) {
+                    // 玩家已经在 fallback 上等：这就是「有人要进」，把唤醒请求交给运行态
+                    // （它负责去重、退避、限速交接）。没有配生命周期时保持旧行为。
+                    TargetRuntime rt = runtime(config.targetServer);
+                    if (rt != null && rt.wakeEnabled()) {
+                        rt.requestSwitch(player);
+                    }
                     return;
                 }
                 int max = Math.max(1, config.autoReturnMaxAttempts);

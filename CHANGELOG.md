@@ -22,6 +22,30 @@
 - 新增 Issue 模板（bug report 强制附 `status` 输出，提醒不要贴密钥）。
 
 
+## [1.4.2] - 2026-12-14
+
+### 新增
+
+- **配了常驻 fallback 服时，后端掉线不再踢人，而是把玩家「重定向」过去**：
+  以前掉线一律 `DisconnectPlayer`（因为 Velocity 的 `Notify` 在踢人时等同断开），
+  现在若 `fallbackServer` 指向一个**已注册**的后端（例如 NanoLimbo 这种轻量 limbo 服），
+  掉线玩家会被送到那里继续待着，提示语变成"先送你到 <fallback>，服务器起来后自动回去"。
+  目标服就绪后由已有的自动回送逻辑把人送回去。
+- **fallback 上有玩家时会触发唤醒**：`fallbackServer` + `targets` 组合下，玩家在 fallback 上等待
+  现在会被当作"有人要进"，走与登录/切服同一套唤醒（去重、退避、限速交接），
+  以前只有 `isServerOnline` 轮询、目标服睡着时根本不会醒。
+
+### 文档
+
+- `docs/examples.md` 新增「零掉线」配方：NanoLimbo 作为常驻 lobby + `fallbackServer` +
+  `velocity.toml` 的 `try = ["paper", "lobby"]`。
+- README 已知限制里指向该配方（想要掉线不掉线必须有一个真实后端可转，代理本身没有"假后端"）。
+
+### 升级须知
+
+换 jar 重启即可，配置无需改动。想启用"零掉线"需要额外跑一个轻量后端（NanoLimbo 约 2 MB，
+只需几十 MB 堆），见 `docs/examples.md`。
+
 ## [1.4.1] - 2026-12-14
 
 ### 修复

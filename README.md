@@ -121,7 +121,7 @@ panelKey: "你的面板 API Key"
 | `targets[].wake` / `.sleep` | `mode: none` | 动作定义，见下 |
 | `waitingRoomMaxWaitSeconds` | `900` | 等待屋最长等待；同时决定 LimboAPI 的读超时 |
 | `waitingRoomEnabled` | `true` | 关掉就只剩自动启停 / 自动回送 |
-| `fallbackServer` | `""` | 非空时启用「先落兜底服，目标服恢复后自动回送」 |
+| `fallbackServer` | `""` | 非空时启用「先落兜底服，目标服恢复后自动回送」；同时把后端掉线从"断开"改成"重定向到它"（需该后端已注册） |
 | `handoverNoticeMs` | `1500` | 就绪 → 真正送入之间的提示时长（`0` = 立刻送） |
 | `concurrency.handoverPerSecond` | `2` | 多人同时就绪时的送入速度（防止压垮刚起来的后端） |
 
@@ -205,7 +205,9 @@ folia: SLEEPING players=0 waiting=0 pending=0 wake=http sleep=http
 - **后端掉线时无法把已在线玩家"挪进"等待屋**：Velocity 的 `KickedFromServerEvent` 在
   "被当前后端踢掉"时，`Notify` 结果等同于 `disconnect`（只有切服途中的 kick 才保留连接）。
   后端没了，代理只能断开或转到另一个已注册后端。所以本插件的行为是：**立刻重启 + 断开并提示重连**，
-  重连即进等待屋。想彻底避免掉线，可以保留一个常驻 lobby 服并配置 `fallbackServer`。
+  重连即进等待屋。**想彻底不掉线**需要一个常驻的轻量后端（例如 NanoLimbo）＋ `fallbackServer`：
+  配好之后掉线玩家会被**重定向**过去而不是断开，插件再把人自动送回 —— 完整配方见
+  [`docs/examples.md`](docs/examples.md#7-零掉线常驻-limbo-后端--fallbackserver)。
 
 ---
 
