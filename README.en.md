@@ -143,8 +143,10 @@ paper: SLEEPING players=0 waiting=0 pending=0 wake=http sleep=http
 - **Players on a backend that dies cannot be moved into the waiting room**: Velocity only keeps the
   connection for kicks *during a server switch*; otherwise the `Notify` result disconnects.
   The plugin therefore restarts the backend immediately and asks the player to reconnect
-  (reconnecting goes through the waiting room). Configure `fallbackServer` if you want a real
-  always-on lobby to absorb such drops.
+  (reconnecting goes through the waiting room). For **zero disconnects** run a tiny always-on
+  limbo backend (e.g. NanoLimbo) and set `fallbackServer` — the plugin then *redirects* instead of
+  disconnecting and sends players back once the target is ready:
+  [`docs/examples.md`](docs/examples.md#7-零掉线常驻-limbo-后端--fallbackserver).
 
 ---
 
