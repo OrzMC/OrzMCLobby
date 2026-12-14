@@ -27,7 +27,7 @@ dependencies {
     annotationProcessor("com.velocitypowered:velocity-api:$velocityApiVersion")
 
     // config.json 反序列化（代理自身也带 gson，这里只用来编译）
-    compileOnly("com.google.code.gson:gson:2.11.0")
+    compileOnly("com.google.code.gson:gson:2.15.0")
 
     // LimboAPI 1.2.0 不在官方 maven（只到 1.1.27），用仓库内 jar：
     // 详见 docs/release.md「LimboAPI 依赖」与交接文档。
@@ -37,7 +37,7 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     // gson 也是 compileOnly（运行时由代理提供），测试需要真的实现
-    testImplementation("com.google.code.gson:gson:2.11.0")
+    testImplementation("com.google.code.gson:gson:2.15.0")
 }
 
 tasks.test {
