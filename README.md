@@ -1,218 +1,227 @@
 # OrzMC Lobby
 
-OrzMC 测试服的 **Velocity 落点插件**（`orzmclobby`）：目标服没起来时把玩家留在**虚拟等待屋**，
-目标服一就绪就自动送进去。
+**Velocity 等待屋 + 按需启停插件**：核心没起来时把玩家留在虚拟大厅里等着，核心一就绪就自动送进去；
+核心空载一段时间就自动休眠，有人要进再自动唤醒（类似 Exaroton 的 sleep / wake）。
 
-- 目标服在线 → 按 `velocity.toml` 的 `try = ["paper"]` 直进（本插件不介入）
-- 目标服离线 → 落到 LimboAPI 虚拟世界（内存生成的 33×33 大厅：玻璃带墙 + 4 根立柱 + 中央天窗，bossbar 提示「服务器启动中」）
-- 目标服就绪 → 先放提示音 + 屏幕提示「服务器已就绪」（默认 1.5 秒），再自动把玩家送过去（就绪用**协议层 status ping** 判定）
-- 可选**自动回送**：玩家先落到兜底服，目标服恢复后自动送回
-- 可选**按需启停**（1.2.0+）：目标服空载 N 分钟自动休眠，有人要进（登录 / 切服 / 崩溃掉线）就自动唤醒 ——
-  类似 Exaroton 的 sleep/wake，但执行动作是**可配置出口**，插件本身不认识面板 / docker / systemd
+- 玩家连进来、目标服在启动中 → 落到 LimboAPI 生成的**虚拟等待屋**（内存世界，不动硬盘），bossbar 显示进度
+- 目标服就绪（**协议层 status ping** 判定，不是 TCP）→ 放提示音 + 屏幕提示，1.5 秒后自动送入
+- 目标服空载 N 分钟 → 自动停服；有人登录 / 有人 `/server` 切过来 / 后端崩溃掉线 → 自动拉起
+- 睡/醒的动作是**可配置出口**：面板 API、systemd/docker 命令、RCON、或干脆什么都不做
+- 多目标：paper / folia 可以各自独立策略
+- 整份配置是 YAML，首次启动生成**带中文注释的模板**；凭据单独放 `secrets.yml`
 
-真实 Java 客户端与 Eaglercraft 网页端均已实测通过。设计背景与踩坑记录见
-[`docs/release.md`](docs/release.md) 与父仓库 `docs/orzmclobby-handover.md`。
+> 英文说明见 [`README.en.md`](README.en.md)。
 
-## 构建
+---
 
-需要 **JDK 25**（Velocity 4.3.1 用 Java 25 字节码）。
+## 它解决什么问题
 
-```bash
-./gradlew --no-daemon clean check build     # 产物: build/libs/OrzMCLobby-<version>.jar
-bash scripts/inspect-jar.sh                 # 校验 jar 结构 + 版本 + 不打包运行时 API
-```
+大多数“按需启停”工具要你不停止服器进程（烧钱/烧内存），或者依赖某个特定面板的私有功能。
+这个插件的分工是：**代理负责感知与决策，执行只是一条可配置的动作**。
 
-`libs/limboapi-1.2.0.jar` 是编译期依赖：**LimboAPI 1.2.0 不在官方 maven**（`maven.elytrium.net`
-只到 1.1.27），所以按交接方案把 jar 放进仓库（`compileOnly files(...)`）。
-升级 LimboAPI 前先看 [`docs/release.md`](docs/release.md) 的「LimboAPI 依赖」——上游 dev-build 在本环境会初始化崩。
-
-## 部署
-
-```bash
-tools/deploy.sh          # 拷 jar → 面板 stop → 等 status==0 → open → 等 Listening → 验插件加载行
-```
-
-参数全部可用环境变量覆盖（`MCSM_BASE` / `MCSM_DAEMON_ID` / `MCSM_VELOCITY_UUID` /
-`MCSM_APIKEY_FILE` / `PLUGIN_DIR`），默认值指向当前测试服。面板 apikey 放在**工程外**的文件里，
-不入库、不打印。
-
-⚠️ **不要 `docker restart`** 面板管理的实例容器（容器先停后删，restart 等于持久停服）；
-一律走面板 `stop` → `open`。docker 命令在宿主上一律 `wsl.exe -e docker …`。
-
-## 如何验证（交接验收三步）
-
-`tools/probe.py` 是无头协议探针，**能验「进等待屋」，验不了「从等待屋进真后端」**
-（它不会回 `configuration_acknowledged`）。完整验收要这样跑：
-
-1. 面板停 `paper` → 客户端进服 → Velocity 日志出现 `holding in the waiting room`；
-2. 面板启 `paper` → 日志出现 `is being moved from the waiting room to paper`，
-   时间戳要紧贴后端日志的 `Done (…)`（差 1 秒内 = 就绪判定没退化成 TCP）；
-3. 后端 `logs/latest.log` 出现 `<玩家名> joined the game` = 交接成功。
-
-## 按需启停（睡 / 醒）
-
-每个目标服一条策略：**什么时候睡/醒** 由代理自己判断（status ping 的在线人数 + 队列），
-**怎么睡/醒** 由三种可配置出口执行。默认全部关闭（`mode: "none"`），升级后行为与 1.1.x 完全一致。
-
-**推荐：睡和醒走同一个通道（面板 API）** —— 生命周期只有一条路径，状态由面板统一记账，
-排查时"谁停的、谁起的"没有歧义：
-
-```json
-"targets": [
-  {
-    "server": "paper",
-    "idle": { "enabled": true, "emptyMinutes": 5, "minUptimeMinutes": 10, "crashWake": true },
-    "wake":  { "mode": "http", "method": "POST", "timeoutMs": 5000,
-               "url": "http://orzmc-mcsmanager-web:23333/api/protected_instance/open?apikey=${env:ORZMC_PANEL_APIKEY}&daemonId=<daemon>&uuid=<paper-uuid>" },
-    "sleep": { "mode": "http", "method": "POST", "timeoutMs": 15000,
-               "url": "http://orzmc-mcsmanager-web:23333/api/protected_instance/stop?apikey=${env:ORZMC_PANEL_APIKEY}&daemonId=<daemon>&uuid=<paper-uuid>" }
-  },
-  {
-    "server": "folia",
-    "wake":  { "mode": "http", "method": "POST", "url": "…/open?…&uuid=<folia-uuid>" },
-    "sleep": { "mode": "http", "method": "POST", "url": "…/stop?…&uuid=<folia-uuid>" }
-  }
-]
-```
-
-面板的 `stop` 会把实例配置的 `stopCommand`（`stop`）送进控制台 → 正常存档退出，
-面板状态 `3 → 1 → 0`。**不需要** RCON 密码，也不用碰容器。
-
-**没有面板时**（systemd / docker / 裸进程）用别的出口，同一份代码：
-
-```json
-"wake":  { "mode": "command", "argv": ["systemctl", "start", "minecraft-paper"] },
-"sleep": { "mode": "command", "argv": ["systemctl", "stop", "minecraft-paper"] }
-```
-
-`rcon` 仍然保留（`{"mode":"rcon","port":25575,"command":"stop","password":"${env:…}"}`）——
-适合"只想让后端自己优雅退出、不想给代理任何面板凭据"的场景；代价是休眠和唤醒走了两条不同通道，
-排障时要同时看面板与后端日志。
-
-**出口**（`wake` / `sleep` 各自独立选）：
-
-| mode | 说明 | 典型用途 |
-|---|---|---|
-| `none` | 不做任何事（默认） | 只兜人、不启停；灰度 |
-| `http` | 发一个 HTTP 请求（2xx = 已受理） | MCSManager `protected_instance/open|stop`、自建 webhook |
-| `command` | 直接执行 argv（不走 shell，`exit 0` = 成功） | `systemctl start minecraft`、`docker start …` |
-| `rcon` | 向后端发一条 RCON 命令 | **休眠**：`stop` → 正常存档退出，无需任何外部权限 |
-
-- RCON 的**主机自动取** `velocity.toml` 里注册的地址（`MCSM-716c2f:25565` → 同主机的 `25575`），只需配密码。
-- 启动方向不能用 RCON（进程都没了），所以 `sleep: rcon` 常与 `wake: http/command` 搭配。
-
-**凭据：只有一个来源 —— `secrets.json`**（1.3.0 起不再支持 `${env:…}` / `${file:…}`）
-
-```bash
-chmod 600 plugins/orzmclobby/secrets.json
-```
-```json
-{ "paperPanelKey": "…", "foliaPanelKey": "…", "webhookToken": "…" }
-```
-```json
-"wake": { "mode": "http", "method": "POST", "timeoutMs": 20000,
-          "headers": { "X-Api-Key": "${secret:paperPanelKey}" },
-          "url": "http://orzmc-mcsmanager-web:23333/api/protected_instance/open?daemonId=…&uuid=…" }
-```
-
-- **凭据优先放头部**（`X-Api-Key` / `Authorization`），URL 就可以安全地贴出来 —— 但要注意
-  **MCSManager 只认 `?apikey=` 查询参数**（`X-Api-Key` 头实测 403），所以面板场景只能放查询串；
-  查询串里的 `apikey=…` 插件日志会脱敏，但你自己贴 URL 时记得删。
-- 引用了不存在的密钥时，**该方向直接禁用**并打 ERROR（不会带着空串去认证 —— 那样只会得到"面板 403"）。
-- `/orzmclobby reload` 会重读 `secrets.json`，**换密钥不用重启代理**。
-- 文件对 group/other 可读时启动会 WARN（POSIX）；容器部署可以把机密文件直接挂成 `secrets.json`。
-- 明文嗅探：URL/argv 里直接写 `apikey=…` 会 WARN，提示改用 `${secret:…}`。
-
-**`http` 出口支持的字段**
-
-| 字段 | 说明 |
+| 能力 | 谁做 |
 |---|---|
-| `method` / `url` | 方法与地址，均支持 `${secret:…}` |
-| `headers` | 自定义请求头（值支持 `${secret:…}`） |
-| `body` | 请求体（UTF-8，非空才发送） |
-| `timeoutMs` | 整个请求的超时；面板 `open` 会阻塞到容器创建完成，建议 ≥ 20000 |
+| 知道目标服在不在、有几个人 | 代理：`status ping` 的响应里有在线人数 |
+| 知道有人想进 | 代理：登录事件 / `/server` 切换 / 后端掉线 |
+| 什么时候睡、什么时候醒 | 代理：每个目标一份状态机（含去重、退避、崩溃熔断） |
+| 真正停/起 | **你配置的一条动作**：HTTP 请求、命令、RCON，或 `none` |
 
-**并发语义**（`concurrency`）：
+所以它不绑 MCSManager、不绑 Docker，也不要求你换面板 —— 换个环境只改配置。
 
-| 键 | 默认 | 作用 |
+---
+
+## 要求
+
+| 项 | 要求 |
+|---|---|
+| 代理 | **Velocity 4.3+**（本插件按 Java 25 字节码编译，服务端必须能跑 Java 25） |
+| LimboAPI | **1.2.0**（GitHub Release），见 [`docs/limboapi.md`](docs/limboapi.md)（含已知问题） |
+| Java | 25（与 Velocity 4.3.1 一致） |
+
+> 没有 LimboAPI 时插件仍能加载：等待屋与崩溃兜底会关闭，按需启停照常工作。
+
+---
+
+## 快速开始（约 5 分钟）
+
+1. **装 LimboAPI**：从 [LimboAPI Releases](https://github.com/Elytrium/LimboAPI/releases/tag/1.2.0) 下载
+   `limboapi-1.2.0.jar` 放进 `plugins/`。用 Eaglercraft 的话把 `plugins/limboapi/config.yml` 的
+   `compatibility-mode` 设为 `true`。
+2. **装本插件**：`plugins/OrzMCLobby-<version>.jar`，启动一次代理。
+   - 会生成 `plugins/orzmclobby/config.yml`（带注释的完整模板）与 `secrets.yml`。
+3. **填凭据**：把面板/接口的 key 写进 `plugins/orzmclobby/secrets.yml`，并 `chmod 600 secrets.yml`。
+4. **配目标服**：编辑 `config.yml` 的 `targets`，改成你的面板地址 + 实例 UUID（下面有整份可抄的例子）。
+5. **应用**：控制台执行 `orzmclobby status` 看状态，确认无误后 `orzmclobby reload`。
+
+只想要“等待屋”、不需要自动启停？那三步就够：装 LimboAPI、装插件、把 `targetServer` 改成你的
+默认后端名（`velocity.toml` 的 `[servers]` 键），`targets` 留空。
+
+---
+
+## 配置
+
+**`plugins/orzmclobby/config.yml`** 首次启动会自动生成（模板内每个键都有注释说明）。最小可用：
+
+```yaml
+targetServer: paper      # 登录时先按这个后端判定（velocity.toml 的 [servers] 键）
+targets: []              # 空 = 只做等待屋，不做启停
+```
+
+带自动启停的完整例子（MCSManager，paper + folia）：
+
+```yaml
+targetServer: paper
+waitingRoomMaxWaitSeconds: 900
+
+targets:
+  - server: paper
+    idle: { enabled: true, emptyMinutes: 5, minUptimeMinutes: 10, crashWake: true }
+    wake:
+      mode: http
+      method: POST
+      timeoutMs: 20000            # 面板 open 会阻塞到容器起来
+      url: "http://127.0.0.1:23333/api/protected_instance/open?apikey=${secret:panelKey}&daemonId=<daemon>&uuid=<paper-uuid>"
+    sleep:
+      mode: http
+      method: POST
+      timeoutMs: 20000
+      url: "http://127.0.0.1:23333/api/protected_instance/stop?apikey=${secret:panelKey}&daemonId=<daemon>&uuid=<paper-uuid>"
+
+  - server: folia
+    idle: { enabled: true, emptyMinutes: 5, minUptimeMinutes: 10 }
+    wake:
+      mode: http
+      method: POST
+      timeoutMs: 20000
+      url: "http://127.0.0.1:23333/api/protected_instance/open?apikey=${secret:panelKey}&daemonId=<daemon>&uuid=<folia-uuid>"
+    sleep:
+      mode: http
+      method: POST
+      timeoutMs: 20000
+      url: "http://127.0.0.1:23333/api/protected_instance/stop?apikey=${secret:panelKey}&daemonId=<daemon>&uuid=<folia-uuid>"
+```
+
+`plugins/orzmclobby/secrets.yml`（**唯一**凭据文件，`chmod 600`）：
+
+```yaml
+panelKey: "你的面板 API Key"
+```
+
+更多可直接抄的形态（systemd、docker、纯 RCON、无面板）见 [`docs/examples.md`](docs/examples.md)。
+
+### 关键字段
+
+| 键 | 默认 | 说明 |
 |---|---|---|
-| `handoverPerSecond` | `2` | 多人同时就绪时按这个速度逐个送进去，避免把刚起来的后端压垮 |
-| `maxPendingPerTarget` | `60` | 单个目标最多排队的切服玩家 |
-| `wakeBackoffSeconds` | `[20,40,80]` | 唤醒失败的重试间隔；数组长度 = 最多尝试次数 |
-| `wakeGraceSeconds` | `30` | 最后一次尝试后等多久才判定「起不来」 |
-| `sleepCooldownSeconds` | `60` | 两次休眠的最小间隔（防抖） |
-| `crashWakeWindowSeconds` / `crashWakeMaxPerWindow` | `300` / `2` | 崩溃唤醒熔断：窗口内超过次数就暂停自动唤醒 |
-| `tickMs` / `pingIntervalMs` | `250` / `2000` | 看门狗节拍 / 每个目标的 ping 间隔 |
+| `targetServer` | `paper` | 登录时按它判定；有 `targets` 时等价于 `targets[0]` 的判定对象 |
+| `targets[].server` | — | 必须是 `velocity.toml` `[servers]` 里的键 |
+| `targets[].idle.emptyMinutes` | `5` | 连续空载多久休眠 |
+| `targets[].idle.minUptimeMinutes` | `10` | 起来后至少活这么久才允许休眠（防抖） |
+| `targets[].idle.crashWake` | `true` | 后端崩溃时是否自动唤醒 |
+| `targets[].wake` / `.sleep` | `mode: none` | 动作定义，见下 |
+| `waitingRoomMaxWaitSeconds` | `900` | 等待屋最长等待；同时决定 LimboAPI 的读超时 |
+| `waitingRoomEnabled` | `true` | 关掉就只剩自动启停 / 自动回送 |
+| `fallbackServer` | `""` | 非空时启用「先落兜底服，目标服恢复后自动回送」 |
+| `handoverNoticeMs` | `1500` | 就绪 → 真正送入之间的提示时长（`0` = 立刻送） |
+| `concurrency.handoverPerSecond` | `2` | 多人同时就绪时的送入速度（防止压垮刚起来的后端） |
 
-行为要点：
+### 动作（`wake` / `sleep` 各自独立选）
 
-- **同一时刻最多一次唤醒在飞**：N 个玩家同时进也只调一次 `open`，其余人照常进等待屋/排队。
-- **队列非空不许睡**：等待屋有人、或有人排队切服，就绝不休眠。
-- **在线切服**（`/server folia` 而 folia 睡着）：拦下这次连接，**玩家留在原服继续玩**，
-  后台唤醒，就绪后自动送过去；唤醒失败只会提示「仍不可用」，不会把人踢下线。
-- **崩溃兜底**：有玩家的后端掉线时，把玩家兜进等待屋并请求唤醒；熔断窗口内不会无限重启。
-- 若用的是 MCSManager 实例：**休眠必须让它自己 `stop`**（RCON）或走面板 API，
-  不要用 `docker stop` 去动面板管理的容器（会状态漂移，见父仓库 ADR-040）。
+| `mode` | 字段 | 适用 |
+|---|---|---|
+| `none` | — | 不做（默认；灰度/仅观测） |
+| `http` | `method` / `url` / `headers` / `body` / `timeoutMs` | 面板 API、自建 webhook、云厂商接口 |
+| `command` | `argv`（数组，不走 shell）/ `timeoutMs` | `systemctl`、`docker`、任意脚本 |
+| `rcon` | `port` / `password` / `command` / `timeoutMs` | 只想让后端自己优雅退出（不需要外部权限） |
+
+- 字符串字段都支持 `${secret:名字}`，从 `secrets.yml` 取值；值不进日志（URL 里的密钥打成 `***`）。
+- **引用不存在的密钥时该方向会被禁用**并打 ERROR —— 不会带着空串去认证。
+- 某些接口只认查询参数（例如 MCSManager 的 `?apikey=`，它不接受 `X-Api-Key` 头），
+  能放头部的就放头部：那样 URL 可以安全地贴出来。
+
+---
 
 ## 命令
 
 | 命令 | 权限 | 说明 |
 |---|---|---|
-| `/orzmclobby status`（别名 `/oml status`） | `orzmclobby.admin`（控制台始终可用） | 每个目标一行：状态机阶段 / 在线人数 / 等待与切服队列 / 出口 |
-| `/orzmclobby reload` | 同上 | 重读 `config.json` + `secrets.json`；等待中的玩家会迁移到新运行态 |
+| `/orzmclobby status`（`/oml status`） | `orzmclobby.admin`（控制台始终可用） | 每个目标一行：阶段 / 在线人数 / 等待与切服队列 / 出口 |
+| `/orzmclobby reload` | 同上 | 重读 `config.yml` + `secrets.yml`；换密钥不用重启代理 |
 
-> 等待室的几何配置（`roomRadius` / 方块等）改动仍需重启代理才生效。
+`status` 输出示例：
 
-## 配置
-
-配置是 **YAML**：`plugins/orzmclobby/config.yml`（首次启动生成**带中文注释的完整模板**，
-每个键都在注释里说明）。凭据在同目录的 `secrets.yml`。
-
-```yaml
-targetServer: paper
-waitingRoomMaxWaitSeconds: 900
-targets:
-  - server: paper
-    idle: { emptyMinutes: 5, minUptimeMinutes: 10 }
-    wake:  { mode: http, method: POST, timeoutMs: 20000,
-             url: "http://…/api/protected_instance/open?apikey=${secret:panelKey}&daemonId=…&uuid=…" }
-    sleep: { mode: http, method: POST, timeoutMs: 20000,
-             url: "http://…/api/protected_instance/stop?apikey=${secret:panelKey}&daemonId=…&uuid=…" }
+```
+OrzMC Lobby secrets=1
+paper: SLEEPING players=0 waiting=0 pending=0 wake=http sleep=http
+folia: SLEEPING players=0 waiting=0 pending=0 wake=http sleep=http
 ```
 
-- 键拼错会打 WARN（`config.yml 里有未知键 'xxx'`），不会静默忽略。
-- 旧版 `config.json` / `secrets.json` 首次启动会**自动转换**成 YAML（旧文件保留，可删）。
-- 改完 `/orzmclobby reload` 生效。
+> 等待屋的几何参数（`roomRadius` 等）改动仍需重启代理才生效。
 
-数值默认值一览：
+---
 
-| 键 | 默认 | 说明 |
-|---|---|---|
-| `enabled` | `true` | 总开关 |
-| `targetServer` | `"paper"` | 目标服（`velocity.toml` `[servers]` 的键名）；有 `targets` 时只表示「登录时先按谁判定」 |
-| `targets` | `[]` | 按需启停的目标列表（见上一节）；空 = 沿用 `targetServer` 且不启停 |
-| `concurrency` | 见上一节 | 交接限速 / 唤醒退避 / 崩溃熔断 |
-| `fallbackServer` | `""` | 空 = 无兜底；非空才启用「落兜底服 → 目标起来自动回送」 |
-| `autoReturnEnabled` | `true` | 上面那套的开关（`fallbackServer` 为空时自动失效） |
-| `autoReturnPollMs` | `2000` | 轮询间隔，**必须 ≥ 就绪探测超时（1500ms）** |
-| `autoReturnMaxAttempts` | `3` | 自动回送最大尝试 |
-| `waitingRoomEnabled` | `true` | 虚拟等待屋开关（依赖 LimboAPI） |
-| `waitingRoomMaxWaitSeconds` | `900` | 最长等待；同时决定 LimboAPI 读超时 |
-| `roomRadius` / `roomBaseY` / `roomWallHeight` | `16` / `64` / `7` | 大厅尺寸：`roomRadius=16` → 内部 33×33、外形 35×35×9 |
-| `floorBlock` / `wallBlock` / `accentBlock` / `glassBlock` / `lightBlock` | `stone_bricks` / `stone_bricks` / `oak_planks` / `glass` / `sea_lantern` | 材质 |
-| `handoverNoticeMs` | `1500` | 就绪→真正交接之间的提醒时长；`0` = 立刻送走 |
-| `handoverSound` / `handoverSoundVolume` / `handoverSoundPitch` | `minecraft:block.note_block.bell` / `1.0` / `1.0` | 交接提示音（空串 = 不放） |
-| `handoverTitle` | `true` | 交接前是否弹屏幕中央提示 |
-| `debug` | `false` | 每轮打印玩家所在服务器 |
+## 运行时会看到什么
 
-## 发版
+| 场景 | 行为 |
+|---|---|
+| 玩家登录，目标服已在运行 | 插件不介入，Velocity 按 `velocity.toml` 的 `try` 正常路由 |
+| 玩家登录，目标服没起 | 进等待屋 + 触发 `wake`；就绪后按 `handoverPerSecond` 逐个送入 |
+| 玩家在 A 服执行 `/server B`，B 没起 | **拦下这次切换**，玩家留在 A 继续玩，后台唤醒 B，就绪后自动送过去 |
+| 有玩家的后端掉线/崩溃 | 把玩家兜进等待屋 + 请求唤醒（带熔断，避免崩溃循环） |
+| 多人同时进 | 只下发**一次**唤醒；ping 每目标一份（不是每人一份） |
+| 目标服空载 | `emptyMinutes` 后执行 `sleep`；队列里有人时永不休眠 |
 
-打 `vX.Y.Z` tag → `.github/workflows/release.yml` 构建 + 校验（jar 内 `@Plugin(version)` 必须等于 tag）
-+ 从 `CHANGELOG.md` 取该版本小节作为 Release notes。
+---
 
-版本有两处需要同步：`gradle.properties` 的 `mod_version` 与 `OrzMCLobby.java` 的
-`@Plugin(version = "…")`。CI 会校验两者一致，发布流水线再校验与 tag 一致。
+## 排障
+
+| 现象 | 先看什么 |
+|---|---|
+| 日志 `缺少密钥 xxx …该方向已禁用` | `secrets.yml` 里的键名要和 `${secret:名字}` 完全一致 |
+| 日志 `动作被拒绝：HTTP 403` | 面板 key 是否正确/有实例权限；MCSManager 必须用 `?apikey=` 查询参数 |
+| 玩家一直卡在“连接中” | 本插件用 status ping 判就绪，正常不会发生；若发生请贴 `status` 输出与后端启动日志 |
+| 等待屋很暗 | LimboAPI 1.2.0 的上游光照 bug，见 [`docs/limboapi.md`](docs/limboapi.md) |
+| 面板显示 `status=1` 但进程还在 | 不要在核心**启动过程中**手动 stop；用面板 `kill` 复位后再 `open` |
+| 想先观察再启用 | 把 `targets` 里两个方向的 `mode` 都留 `none`，只靠 `status` 看时机 |
+
+`tools/probe.py` 是无头协议探针，能验证「进等待屋」，**验不了**「从等待屋进真后端」
+（它不完成配置阶段）。真机验收请用真实客户端，日志关键字：
+
+- `holding in the waiting room` —— 兜住了
+- `目标服已就绪，开始交接排队玩家` —— 判定就绪并开始送入
+- `is being moved from the waiting room to <server>` —— 正在交接
+
+---
+
+## 已知限制
+
+- **LimboAPI 1.2.0 的等待屋偏暗**：上游 `ChunkDataPacket` 光照 mask 的 bug（已提 PR
+  [Elytrium/LimboAPI#286](https://github.com/Elytrium/LimboAPI/pull/286)），细节与 workaround 见
+  [`docs/limboapi.md`](docs/limboapi.md)。
+- 唤醒耗时取决于你的后端：MCSManager 实例第一次启动通常 **90–120 秒**（容器的 `open` 会阻塞到创建完成，
+  所以 `timeoutMs` 别低于 10 秒）。
+- 等待屋是内存世界，玩家在里面**不能**建造/掉落（这是有意的）。
+
+---
+
+## 构建与发版（给改代码的人）
+
+```bash
+./gradlew --no-daemon clean build test     # 产物 build/libs/OrzMCLobby-<version>.jar
+bash scripts/inspect-jar.sh               # JAR 门禁：结构 / 版本 / 必须含 shade 进来的 snakeyaml
+```
+
+- 需要 JDK 25；`libs/limboapi-1.2.0.jar` 是编译期依赖（官方 maven 只到 1.1.27）。
+- 版本号在两处同步：`gradle.properties` 的 `mod_version` 与 `@Plugin(version = "…")`；CI 会校验。
+- 发版：改 `CHANGELOG.md`（必须有 `## [x.y.z]` 小节）→ 打 `vX.Y.Z` tag → 流水线构建并发布。
+- 开发与部署细节：`AGENTS.md`（仓库内规则）、[`docs/deploy-internal.md`](docs/deploy-internal.md)（维护者的测试服回路）。
 
 ## 许可证
 
-MIT，见 [`LICENSE`](LICENSE)。
+MIT，见 [LICENSE](LICENSE)。LimboAPI 由其作者维护，许可证见上游仓库。
+
+---
+
+**相关仓库**：[OrzMC 父仓库](https://github.com/OrzMC/OrzMC) ·
+[LimboAPI](https://github.com/Elytrium/LimboAPI) ·
+[问题反馈](https://github.com/OrzMC/OrzMCLobby/issues)

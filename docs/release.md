@@ -12,7 +12,7 @@
 | 插件描述 | `plugin.yml` | `@Plugin(id/name/version/authors/dependencies)` —— 注解处理器生成 `velocity-plugin.json` |
 | 入口 | `TemplatePlugin` + Brigadier 命令 | `OrzMCLobby`（`ProxyInitializeEvent` / `ServerConnectedEvent` / `DisconnectEvent`…） |
 | 命令面 | `/template` | **无**（后续要加用 Velocity `CommandManager`） |
-| 测试 | JUnit + MockBukkit + 夜间 Paper/Folia 冒烟 | 无单元测试；验收走协议探针 + 真客户端三步（README「如何验证」） |
+| 测试 | JUnit + MockBukkit + 夜间 Paper/Folia 冒烟 | 无单元测试；验收走协议探针 + 真客户端三步（README「排障」里的日志关键字） |
 | 门禁脚本 | `inspect-jar.sh` 查 `plugin.yml` | 查 `velocity-plugin.json`、`@Plugin` 版本 == tag/`mod_version`、**不得打包** velocity/limboapi/gson/adventure |
 | CI | ci + codeql + dependency-submission + nightly-paper + nightly-folia + marketplace-pages | ci + codeql + dependency-submission（Paper/Folia/marketplace 相关全部删除） |
 | 发版 | 三个平台（GitHub/Hangar/Modrinth） | 只有 GitHub Release（内部插件，不上插件市场） |
@@ -44,7 +44,7 @@
 `tools/probe.py` 能验「登录 → 配置 → 进等待屋」，但**验不了「从等待屋进真后端」**：
 它不会回 `configuration_acknowledged`，日志会停在
 `[play] start_configuration -> back to configuration` 并可能报 `A packet did not decode successfully`
-—— 这是**探针限制**，不是服务端故障。真正的交接验收必须用真实客户端（README 三步）。
+—— 这是**探针限制**，不是服务端故障。真正的交接验收必须用真实客户端（README「排障」里的三条日志关键字）。
 
 ## 5. 部署回路
 
