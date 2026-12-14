@@ -31,7 +31,15 @@ libs/limboapi-1.2.0.jar   编译期依赖（官方 maven 没有 1.2.0）
 src/test/java/...         状态机 12 例 + Env 4 例（纯逻辑，不依赖 Velocity）
 tools/deploy.sh           部署到测试服（面板 stop/open + 校验加载）
 tools/probe.py            无头协议探针（回归夹具，能力边界见 README）
-scripts/inspect-jar.sh    JAR 门禁：结构 + @Plugin 版本 + 不打包运行时 API
+scripts/inspect-jar.sh    JAR 门禁：结构 + @Plugin 版本 + 不打包运行时 API + 必须含 shade 的 snakeyaml
+src/main/resources/       config.yml / secrets.yml 首次运行写出的注释模板（改了 Config 必须同步）
+docs/
+  examples.md             六份可直接抄的配置（面板/systemd/docker/RCON/仅等待屋/灰度）
+  limboapi.md             版本钉法、dev-build 崩溃根因、等待屋偏暗的上游 bug 与 workaround
+  release.md              构建/依赖/发版（Velocity 平台笔记）
+  deploy-internal.md      维护者测试服回路（面板 UUID、deploy.sh、运维小抄）
+README.md / README.en.md  面向陌生服主的说明（中/英）
+CONTRIBUTING.md           本地门禁、发版流程、目录说明
 ```
 
 ## 常用命令

@@ -9,6 +9,19 @@
 
 ## [Unreleased]
 
+### 文档
+
+- 面向公开发布重写 README：**快速开始（5 分钟）**、完整 MCSManager 双目标示例、动作字段表、
+  运行时行为表、排障表、已知限制；新增英文版 [`README.en.md`](README.en.md)。
+- 新增 [`docs/examples.md`](docs/examples.md)：六份可直接抄的配置（MCSManager / systemd / docker /
+  纯 RCON / 只做等待屋 / 灰度观察）+ 参数速查。
+- 新增 [`docs/limboapi.md`](docs/limboapi.md)：为什么钉 1.2.0、dev-build 的崩溃根因与 PR、
+  等待屋偏暗的上游 bug 与三种 workaround、Eaglercraft 兼容模式。
+- 新增 [`docs/deploy-internal.md`](docs/deploy-internal.md)（维护者测试服回路）与
+  [`CONTRIBUTING.md`](CONTRIBUTING.md)（本地门禁、发版流程、改动清单）。
+- 新增 Issue 模板（bug report 强制附 `status` 输出，提醒不要贴密钥）。
+
+
 ## [1.4.0] - 2026-12-14
 
 ### 破坏性变更

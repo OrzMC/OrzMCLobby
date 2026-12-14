@@ -1,0 +1,46 @@
+name: Bug 报告
+description: 插件行为不符合预期（等待屋 / 交接 / 睡醒 / 配置）
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请**不要**贴 API Key、面板地址里的密钥、`secrets.yml` 内容。
+        日志里插件的 URL 已经打成 `apikey=***`，直接贴即可。
+  - type: input
+    id: versions
+    attributes:
+      label: 版本
+      description: 插件版本 / Velocity 版本 / LimboAPI 版本 / Java 版本
+      placeholder: OrzMCLobby-1.4.0 · Velocity 4.3.1 · LimboAPI 1.2.0 · Java 25
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 期望行为 vs 实际行为；玩家看到什么界面
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: orzmclobby status 输出
+      render: text
+      placeholder: |
+        OrzMC Lobby secrets=1
+        paper: AWAKE players=0 waiting=1 pending=0 wake=http sleep=http
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: 相关配置（删掉密钥）
+      description: config.yml 里相关的 targets 段；把 URL 里的 apikey 值替换成 ***
+      render: yaml
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: 代理日志里带 orzmclobby 的行；以及后端启动/停止相关行
+      render: text

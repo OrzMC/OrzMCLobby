@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安装与配置疑问
+    url: https://github.com/OrzMC/OrzMCLobby/blob/main/README.md
+    about: 先看 README 的「配置」「排障」与 docs/examples.md
+  - name: LimboAPI 相关（等待屋渲染/版本）
+    url: https://github.com/Elytrium/LimboAPI/issues
+    about: 等待屋偏暗等问题属于上游 LimboAPI，见 docs/limboapi.md
