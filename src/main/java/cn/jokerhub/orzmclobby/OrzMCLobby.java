@@ -53,7 +53,7 @@ import org.slf4j.Logger;
 @Plugin(
         id = "orzmclobby",
         name = "OrzMC Lobby",
-        version = "1.4.0",
+        version = "1.4.1",
         description = "Virtual waiting room + on-demand server lifecycle for the OrzMC network.",
         authors = {"OrzMC"},
         dependencies = {@Dependency(id = "limboapi", optional = true)}
@@ -469,42 +469,46 @@ public final class OrzMCLobby {
     }
 
     /**
-     * 后端崩溃/被外部停掉：把玩家兜进等待屋并请求唤醒，而不是让 Velocity 直接把人踢出代理。
+     * 后端崩溃/被外部停掉时的兜底。
      *
-     * <p>LimboAPI 的 {@code spawnPlayer} 支持「已登录玩家」，所以这里不需要先断开。
+     * <p><b>这里不能「把玩家兜进等待屋」</b>：Velocity 的语义是
+     * {@code KickedFromServerEvent.Notify} 在「被当前后端踢掉」时会直接
+     * {@code disconnect(消息)}（见 v4.3.1 {@code ConnectedPlayer.handleKickEvent}），
+     * 只有「切服途中的 kick」才会保留连接。后端没了，代理只能断开或转到另一个已注册后端，
+     * 所以这里改为：<b>立刻请求唤醒</b> + 给一句能照着做的断开提示。
+     *
+     * <p>玩家重新连接时会走登录路径：目标服若还没起来 → 等待屋 → 就绪后自动送入。
      */
     @Subscribe
     public void onKicked(KickedFromServerEvent event) {
-        if (limbo == null || config == null || !config.waitingRoomEnabled) {
-            return;
-        }
-        Player player = event.getPlayer();
         TargetRuntime rt = runtime(event.getServer().getServerInfo().getName());
-        if (rt == null || !rt.wakeEnabled() || !rt.config().idle.crashWake) {
+        if (rt == null) {
             return;
         }
-        // 登录阶段失败：玩家本来就在等待屋里等，别重复 spawn
-        if (event.kickedDuringLogin() || player.getCurrentServer().isEmpty() || rt.isWaiting(player.getUniqueId())) {
-            return;
-        }
-        logger.warn("{} 从 {} 掉线（崩溃或被外部停止），兜进等待屋并请求唤醒",
-                player.getUsername(), rt.config().server);
         rt.noteCrash();
-        event.setResult(KickedFromServerEvent.Notify.create(Component.text(
-                rt.config().displayName() + " 掉线了，正在尝试重启…").color(NamedTextColor.YELLOW)));
-        proxy.getScheduler().buildTask(this, () -> {
-            try {
-                if (!player.isActive()) {
-                    return;
-                }
-                WaitingSession session = new WaitingSession(this, player, rt.server());
-                rt.addWaiting(session);
-                limbo.spawnPlayer(player, session);
-            } catch (Throwable t) {
-                logger.error("Failed to move {} into the waiting room after a kick.", player.getUsername(), t);
-                player.disconnect(Component.text("服务器掉线，请稍后重连。").color(NamedTextColor.RED));
-            }
-        }).schedule();
+        if (!rt.wakeEnabled()) {
+            return;
+        }
+        String name = rt.config().displayName();
+        if (event.kickedDuringServerConnect()) {
+            // 切服途中被踢：Velocity 会保留连接（Notify 走 sendMessage 分支），
+            // 玩家仍在代理上，稍后重试即可，不要断开他。
+            event.setResult(KickedFromServerEvent.Notify.create(Component.text()
+                    .append(Component.text(name + " 还在启动，正在重试…\n").color(NamedTextColor.YELLOW))
+                    .build()));
+        } else {
+            // 被当前后端踢掉：代理无法保住连接（Notify 在这里等于 disconnect），
+            // 显式断开并给出可照着做的提示；重连会走等待屋路径。
+            event.setResult(KickedFromServerEvent.DisconnectPlayer.create(Component.text()
+                    .append(Component.text(name + " 掉线了，正在自动重启。\n").color(NamedTextColor.YELLOW))
+                    .append(Component.text("请重新连接：你会先进入等待厅，服务器起来后自动送你进去。")
+                            .color(NamedTextColor.GRAY))
+                    .build()));
+        }
+        if (config != null && config.debug) {
+            logger.info("[debug] {} kicked from {} (duringConnect={}), wake requested",
+                    event.getPlayer().getUsername(), name, event.kickedDuringServerConnect());
+        }
     }
 
     @Subscribe

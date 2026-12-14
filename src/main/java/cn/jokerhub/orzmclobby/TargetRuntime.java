@@ -57,6 +57,11 @@ public final class TargetRuntime {
     private long nextHandoverAt;
     private long lastErrorLogAt;
     private long lastSuppressLogAt;
+    /**
+     * 后端崩溃后的「主动唤醒」窗口：崩溃时玩家必然被断开（见 {@link OrzMCLobby#onKicked}），
+     * 所以不能靠等待队列产生需求，这里给一个短期需求，让它立刻重启、玩家重连时不用现等。
+     */
+    private long crashWakeUntil;
 
     public TargetRuntime(
             OrzMCLobby plugin,
@@ -122,9 +127,21 @@ public final class TargetRuntime {
         });
     }
 
-    /** 后端崩溃（玩家被踢）：记一次崩溃，供熔断用。 */
+    /**
+     * 后端崩溃/被外部停掉：立刻请求唤醒（窗口内算作「有需求」），并记一次崩溃供熔断用。
+     *
+     * <p>玩家的连接<b>保不住</b>（Velocity 在后端消失时只能断开或转去别的后端），
+     * 但可以让他们重连时目标服已经在启动，甚至已经就绪。
+     */
     public void noteCrash() {
-        inbox.add(() -> machine.onNewDemand(System.currentTimeMillis()));
+        inbox.add(() -> {
+            long now = System.currentTimeMillis();
+            if (cfg.idle.crashWake) {
+                // 窗口够玩家看到断开提示、重新进服
+                crashWakeUntil = now + Math.max(60_000L, concurrency.crashWakeWindowSeconds * 1000L);
+            }
+            machine.onNewDemand(now);
+        });
     }
 
     /** 玩家离开（断开/去了别的服）：从等待队列与切服队列里摘掉。 */
@@ -213,7 +230,10 @@ public final class TargetRuntime {
     }
 
     public void tick(long now) {
-        boolean demand = !waiting.isEmpty() || !pending.isEmpty();
+        if (crashWakeUntil > 0 && now > crashWakeUntil) {
+            crashWakeUntil = 0;
+        }
+        boolean demand = !waiting.isEmpty() || !pending.isEmpty() || crashWakeUntil > 0;
         TargetStateMachine.Decision decision = machine.tick(now, isOnlineCached(), players, demand);
         switch (decision) {
             case WAKE -> {
@@ -226,8 +246,11 @@ public final class TargetRuntime {
                         cfg.server, cfg.idle.emptyMinutes, sleepAction.describe());
                 submit(sleepAction, "sleep");
             }
-            case READY -> plugin.getLogger().info("[{}] 目标服已就绪，开始交接排队玩家（等待屋 {} / 切服 {}）",
-                    cfg.server, waiting.size(), pending.size());
+            case READY -> {
+                crashWakeUntil = 0;
+                plugin.getLogger().info("[{}] 目标服已就绪，开始交接排队玩家（等待屋 {} / 切服 {}）",
+                        cfg.server, waiting.size(), pending.size());
+            }
             default -> {
                 if (machine.wakeSuppressed(now) && now - lastSuppressLogAt > 60_000L) {
                     lastSuppressLogAt = now;
