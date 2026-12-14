@@ -115,8 +115,9 @@ chmod 600 plugins/orzmclobby/secrets.json
           "url": "http://orzmc-mcsmanager-web:23333/api/protected_instance/open?daemonId=…&uuid=…" }
 ```
 
-- **凭据优先放头部**（`X-Api-Key` / `Authorization`），URL 就可以安全地贴出来；查询串里的
-  `apikey=…` 也会被日志脱敏，但贴 issue 的人是脱敏不了的。
+- **凭据优先放头部**（`X-Api-Key` / `Authorization`），URL 就可以安全地贴出来 —— 但要注意
+  **MCSManager 只认 `?apikey=` 查询参数**（`X-Api-Key` 头实测 403），所以面板场景只能放查询串；
+  查询串里的 `apikey=…` 插件日志会脱敏，但你自己贴 URL 时记得删。
 - 引用了不存在的密钥时，**该方向直接禁用**并打 ERROR（不会带着空串去认证 —— 那样只会得到"面板 403"）。
 - `/orzmclobby reload` 会重读 `secrets.json`，**换密钥不用重启代理**。
 - 文件对 group/other 可读时启动会 WARN（POSIX）；容器部署可以把机密文件直接挂成 `secrets.json`。
@@ -164,7 +165,26 @@ chmod 600 plugins/orzmclobby/secrets.json
 
 ## 配置
 
-`plugins/orzmclobby/config.json`（首次启动自动生成默认值）：
+配置是 **YAML**：`plugins/orzmclobby/config.yml`（首次启动生成**带中文注释的完整模板**，
+每个键都在注释里说明）。凭据在同目录的 `secrets.yml`。
+
+```yaml
+targetServer: paper
+waitingRoomMaxWaitSeconds: 900
+targets:
+  - server: paper
+    idle: { emptyMinutes: 5, minUptimeMinutes: 10 }
+    wake:  { mode: http, method: POST, timeoutMs: 20000,
+             url: "http://…/api/protected_instance/open?apikey=${secret:panelKey}&daemonId=…&uuid=…" }
+    sleep: { mode: http, method: POST, timeoutMs: 20000,
+             url: "http://…/api/protected_instance/stop?apikey=${secret:panelKey}&daemonId=…&uuid=…" }
+```
+
+- 键拼错会打 WARN（`config.yml 里有未知键 'xxx'`），不会静默忽略。
+- 旧版 `config.json` / `secrets.json` 首次启动会**自动转换**成 YAML（旧文件保留，可删）。
+- 改完 `/orzmclobby reload` 生效。
+
+数值默认值一览：
 
 | 键 | 默认 | 说明 |
 |---|---|---|

@@ -59,6 +59,12 @@ for forbidden in "com/velocitypowered/" "net/elytrium/" "com/google/gson/" "net/
   fi
 done
 
+# 3b) shade 进来的 YAML 解析器必须在（代理不提供，漏了它插件就起不来）
+grep -Fq "org/yaml/snakeyaml/Yaml.class" <<<"$contents" || {
+  echo "JAR 里没有 shade 进来的 snakeyaml（配置是 YAML，缺它无法启动）" >&2
+  exit 1
+}
+
 # 4) 版本一致性：velocity-plugin.json 的 version 必须等于期望版本
 tmp_json="$(mktemp)"
 trap 'rm -f "$tmp_json"' EXIT

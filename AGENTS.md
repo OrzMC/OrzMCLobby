@@ -11,8 +11,9 @@ OrzMC 测试服的 **Velocity 代理插件**：目标服离线时把玩家放进
 ```
 src/main/java/cn/jokerhub/orzmclobby/
   OrzMCLobby.java      主类：事件订阅（登录/切服/掉线/连接）、自动回送、目标装配
-  Config.java          config.json：等待屋 + targets[]（启停策略）+ concurrency
-  Secrets.java         唯一凭据来源 plugins/orzmclobby/secrets.json（可 reload、权限体检）
+  Config.java          config.yml：等待屋 + targets[]（启停策略）+ concurrency（旧 json 自动迁移）
+  YamlFile.java        YAML 读写（SnakeYAML 已 shade 进 jar）+ 模板拷贝
+  Secrets.java         唯一凭据来源 plugins/orzmclobby/secrets.yml（可 reload、权限体检）
   Env.java             ${secret:NAME} 展开、日志脱敏、明文嗅探
   LobbyCommand.java    /orzmclobby status|reload
   WaitingRoom.java     虚拟世界搭建（方块/发光/边界）
@@ -42,7 +43,7 @@ tools/deploy.sh                            # 部署测试服
 python3 tools/probe.py ProbeBot 127.0.0.1 25565 15   # 无头探针
 ```
 
-## 九条**不能换写法**的硬约束（换回去就会复发，实测过）
+## 十条**不能换写法**的硬约束（换回去就会复发，实测过）
 
 1. **就绪判定必须用协议层 status ping**：`server.ping().get(1500, TimeUnit.MILLISECONDS)`，异常一律当「没好」。
    Paper 容器端口在插件还没加载完时就已经监听 —— TCP 探测实测**早 52 秒**放行，玩家会被送进后端卡
@@ -63,10 +64,13 @@ python3 tools/probe.py ProbeBot 127.0.0.1 25565 15   # 无头探针
    ping 结果由 netty 线程写 volatile。破坏这条就要加锁，加锁就会在登录路径上死等。
 8. **HTTP 出口必须显式 HTTP/1.1**：`java.net.http` 默认先试 h2c upgrade，MCSManager(Koa)
    收到 `Upgrade` 头直接关连接（表现为 `header parser received no bytes`）。
-9. **凭据只有一种写法 `${secret:名字}`**：值来自 `plugins/orzmclobby/secrets.json`。
+9. **配置是 YAML，凭据只有一种写法 `${secret:名字}`**：值来自 `plugins/orzmclobby/secrets.yml`。
    不要加回 `${env:…}` / `${file:…}`（多套写法等于让用户猜，且 `${file:绝对路径}` 会变成
    任意本地文件读取原语）。缺密钥时<b>禁用该方向</b>（fail-closed）并打 ERROR，
    绝不能拿着空串去认证 —— 那只会表现为"面板 403"，看不出是配置问题。
+10. **改 Config 字段/默认值必须同步 `src/main/resources/config.yml` 模板**：有单测
+   （`ConfigYamlTest.shippedTemplateMatchesBuiltInDefaults`）逐字段比对，漂移会红。
+   模板是用户看到的第一份文档，比 README 更重要。
 
 ## 平台与环境
 

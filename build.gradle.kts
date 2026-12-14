@@ -33,6 +33,11 @@ dependencies {
     // 详见 docs/release.md「LimboAPI 依赖」与交接文档。
     compileOnly(files("libs/limboapi-1.2.0.jar"))
 
+    // 配置用 YAML（Velocity 不自带 YAML 解析器，只带 NightConfig TOML）。
+    // 这个依赖会被 **shade 进插件 jar**（见下面的 jar 任务），
+    // 因为代理不会替我们提供它。
+    implementation("org.yaml:snakeyaml:2.3")
+
     // 纯逻辑单测（状态机 / 配置 / 脱敏），不依赖 Velocity 运行时
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -61,6 +66,12 @@ tasks.withType<JavaCompile>().configureEach {
 tasks.jar {
     // 产物名固定，便于 tools/deploy.sh 与发布资产引用（OrzMCLobby-<version>.jar）
     archiveBaseName.set("OrzMCLobby")
+    // shade：把 snakeyaml 打进插件 jar（代理不提供 YAML 解析器）。
+    // 只收运行时依赖，且排除签名/多版本元数据 —— 否则 jar 会带 META-INF 冲突。
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from(configurations.runtimeClasspath.get().map { if (it.isDirectory) it else zipTree(it) }) {
+        exclude("META-INF/**", "module-info.class", "META-INF/versions/**", "license/**", "notice.md")
+    }
     // 只装自己的类：@Plugin 注解处理器会把 velocity-plugin.json 写进来，其余一律不进 jar
     includeEmptyDirs = false
 }
