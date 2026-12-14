@@ -68,8 +68,9 @@ done
 
 echo "== 4/5 面板 open + 等监听"
 curl -s -X POST "$MCSM_BASE/api/protected_instance/open?apikey=$KEY&uuid=$MCSM_VELOCITY_UUID&daemonId=$MCSM_DAEMON_ID" >/dev/null
+# 启动耗时波动很大（实测 14s 与 119s 都出现过：EaglerXServer 会拉证书/皮肤库），给足窗口
 listening=0
-for i in $(seq 1 90); do
+for i in $(seq 1 240); do
   if wsl.exe -e docker logs --since 120s "$MCSM_VELOCITY_CONTAINER" 2>&1 | grep -q "Listening on /0.0.0.0:25565"; then
     echo "   listening after ${i}s"; listening=1; break
   fi
