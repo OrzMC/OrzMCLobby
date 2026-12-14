@@ -25,6 +25,22 @@ LimboAPI 不在 Velocity/Paper 的官方 maven 里稳定发布新版本，所以
 
 所以在**上游合并并发布新版本之前**，请使用 **1.2.0 正式版**。
 
+## 上游状态（2026-12-14 核查）
+
+| 项 | 状态 |
+|---|---|
+| [PR #286](https://github.com/Elytrium/LimboAPI/pull/286)（光照 mask） | **OPEN**，0 review / 0 comment / 无 CI |
+| [PR #287](https://github.com/Elytrium/LimboAPI/pull/287)（`LinkedTreeMap` 崩溃） | **OPEN**，同上 |
+| [Issue #285](https://github.com/Elytrium/LimboAPI/issues/285)（等待屋偏暗） | **OPEN** |
+| 上游最后一次提交 | 2026-12-10（之后无动静） |
+| 最新 Release | 仍为 **1.2.0**（2026-11-01） |
+| 最新 dev-build | `81c1d04`（2026-12-10，= master，**不含**上述两个修复） |
+
+结论：
+- **官方 1.2.0 = 等待屋偏暗**；**dev-build = 启动即崩**（`LinkedTreeMap`）。当前唯一可用组合是
+  「官方 1.2.0 + 本地打 #286 的补丁」，也就是本仓库测试服在跑的那个 jar。
+- 因此**对外公开发布推迟**，等上游合并并发出新版本后再考虑；在那之前本仓库定位仍是自用/测试服。
+
 ## 已知问题：等待屋偏暗（1.2.0）
 
 1.2.0 的 `ChunkDataPacket.encode()` 复用了 0 基的 `create117Mask()` 作为 sky/block **光照 mask**，
