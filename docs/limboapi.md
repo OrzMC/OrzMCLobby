@@ -22,24 +22,28 @@ LimboAPI 不在 Velocity/Paper 的官方 maven 里稳定发布新版本，所以
   而 Gson 反序列化出来的嵌套 Map 永远是 `LinkedTreeMap` →
   `ClassCastException: LinkedTreeMap cannot be cast to LinkedHashMap`，在 `<clinit>` 里直接炸。
 - 修复 PR：[Elytrium/LimboAPI#287](https://github.com/Elytrium/LimboAPI/pull/287)。
+  上游随后用等价写法自己修掉了（把 `LinkedHashMap` 改成 `Map`，见下方「上游状态」），
+  该 PR 已被关闭（未合并）。
 
-所以在**上游合并并发布新版本之前**，请使用 **1.2.0 正式版**。
+但 dev-build / master **仍不含** #286 的光照修复，所以仍然钉 **1.2.0 正式版**（+ 光照补丁）。
 
-## 上游状态（2026-12-14 核查）
+## 上游状态（2026-12-19 核查）
 
 | 项 | 状态 |
 |---|---|
-| [PR #286](https://github.com/Elytrium/LimboAPI/pull/286)（光照 mask） | **OPEN**，0 review / 0 comment / 无 CI |
-| [PR #287](https://github.com/Elytrium/LimboAPI/pull/287)（`LinkedTreeMap` 崩溃） | **OPEN**，同上 |
+| [PR #286](https://github.com/Elytrium/LimboAPI/pull/286)（光照 mask） | **OPEN**，0 review / 0 comment；master 里 `ChunkDataPacket.encode()` 仍是原写法 |
+| [PR #287](https://github.com/Elytrium/LimboAPI/pull/287)（`LinkedTreeMap` 崩溃） | **CLOSED（未合并）**：上游在 `de67779 Add support for legacy GSON versions`（2026-12-15）里用等价写法修了（`LinkedHashMap` → `Map`） |
 | [Issue #285](https://github.com/Elytrium/LimboAPI/issues/285)（等待屋偏暗） | **OPEN** |
-| 上游最后一次提交 | 2026-12-10（之后无动静） |
+| 上游最新提交 | `de67779`（2026-12-15）；其上还有 `a965e7e Minecraft 26.4.1 support`（#290） |
 | 最新 Release | 仍为 **1.2.0**（2026-11-01） |
-| 最新 dev-build | `81c1d04`（2026-12-10，= master，**不含**上述两个修复） |
+| 最新 dev-build | `de67779`（2026-12-19 发布）：**修了启动崩溃、支持 26.4.1，但不含光照修复** |
 
 结论：
-- **官方 1.2.0 = 等待屋偏暗**；**dev-build = 启动即崩**（`LinkedTreeMap`）。当前唯一可用组合是
-  「官方 1.2.0 + 本地打 #286 的补丁」，也就是本仓库测试服在跑的那个 jar。
-- 因此**对外公开发布推迟**，等上游合并并发出新版本后再考虑；在那之前本仓库定位仍是自用/测试服。
+- **官方 1.2.0 = 等待屋偏暗**（能启动）；**dev-build = 能启动，但仍不含光照修复**（依旧偏暗）。
+  启动崩溃这个回归只存在于 `46ab1a3` 之后的 master/dev-build，1.2.0 本身没有。
+- 所以当前唯一可用组合仍是「官方 1.2.0 + 本地打 #286 的补丁」，也就是本仓库测试服在跑的那个 jar。
+- 因此**对外公开发布推迟**，判据不变：**#286 合并 + 上游发正式版**（届时换官方 jar、删掉
+  `limboapi-1.2.0-lightfix.jar`，本插件代码无需改动）；在那之前本仓库定位仍是自用/测试服。
 
 ## 已知问题：等待屋偏暗（1.2.0）
 

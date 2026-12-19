@@ -11,6 +11,10 @@
 
 ### 文档
 
+- [`docs/limboapi.md`](docs/limboapi.md) 刷新上游状态（2026-12-19 核查）：上游已用等价写法自己修了
+  启动崩溃（`de67779`，我们的 PR #287 被关闭），该修复进了 dev-build 但**不含 #286 光照修复**，
+  最新正式 Release 仍是 1.2.0 → 结论不变：继续跑「官方 1.2.0 + 光照补丁」，继续等 #286。
+
 - `CONTRIBUTING.md` 增加「依赖升级（Dependabot）」一节：CI 全绿才合、多个 PR 合并后要在 main 上
   复跑组合门禁（单个 PR 绿 ≠ 组合绿）、gson 是 compileOnly 需同步测试依赖、junit 大版本要核实
   `testRuntimeClasspath` 实际版本。
