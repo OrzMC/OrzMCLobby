@@ -158,3 +158,6 @@ ProtocolUtils.writeVarInt(buf, this.chunk.getLight().length);      // 18 个数�
 （官方 1.2.0 + 仅用 javac 重编译的 `ChunkDataPacket.class`）。上游出修复版后换官方 jar、删掉 lightfix，
 **我们自己的插件代码无需改动**。
 
+> 2026-12-19 复核：启动崩溃那项上游已在自己 dev-build 里修了（`de67779`），但 **#286 光照修复仍 OPEN**、
+> 最新正式 Release 仍是 1.2.0 —— 继续等 #286，状态表见 [`limboapi.md`](limboapi.md)。
+
