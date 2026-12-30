@@ -36,7 +36,7 @@ dependencies {
     // 配置用 YAML（Velocity 不自带 YAML 解析器，只带 NightConfig TOML）。
     // 这个依赖会被 **shade 进插件 jar**（见下面的 jar 任务），
     // 因为代理不会替我们提供它。
-    implementation("org.yaml:snakeyaml:2.3")
+    implementation("org.yaml:snakeyaml:2.7")
 
     // 纯逻辑单测（状态机 / 配置 / 脱敏），不依赖 Velocity 运行时
     testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
